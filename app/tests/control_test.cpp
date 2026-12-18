@@ -155,8 +155,8 @@ void test_gimbal()
     command.yaw_delta = 0.0f;
     controller.update(command, attitude, {}, feedback, 1000, 0.01f);
     check(near(yaw.ref.pos, 1.12f), "Producer clears displacement on cached input cycles");
-    check(output.command.roll.mode == motor::mode::relax,
-        "Roll remains an interface only and never drives its motor");
+    check(output.command.fold.mode == motor::mode::relax,
+        "Fold remains an interface only and never drives its motor");
     const unsigned calls = yaw.updates;
     output = controller.update(command, attitude, {}, feedback, 1031, 0.01f);
     check(!output.state.ready && output.command.yaw.mode == motor::mode::relax &&
@@ -641,8 +641,8 @@ void test_remote()
     input.value.mouse_y = -3.0f;
     ++input.sequence;
     output = controller.update(input, 0.01f);
-    check(output.shooter.enabled && output.gimbal.roll_enabled,
-        "fn2 toggles friction and fn1 exposes the roll request");
+    check(output.shooter.enabled && output.gimbal.fold_requested,
+        "fn2 toggles friction and fn1 exposes the fold request");
 #if KEYBOARD_CONTROL
     check(near(output.gimbal.yaw_rate, -1.0f) && near(output.gimbal.pitch_rate, 1.5f) &&
               near(output.mouse_yaw, -0.02f) && near(output.mouse_pitch, 0.06f),
@@ -1016,7 +1016,7 @@ void test_control_tasks()
     input.remote.received_ms = 100;
     input.remote.session = 1;
     input.remote.gimbal.mode = gimbal::mode::manual;
-    input.remote.gimbal.roll_enabled = true;
+    input.remote.gimbal.fold_requested = true;
     input.remote.shooter.enabled = true;
     input.remote.chassis = {true, 1.0f, 0.0f, 0.0f};
     input.attitude.online = true;
@@ -1032,9 +1032,9 @@ void test_control_tasks()
     input.shooter.heat_valid = true;
     input.shooter.heat_limit = 100.0f;
     auto output = gimbal.update(input);
-    check(output.aim.ready && output.roll_requested &&
-              output.gimbal.roll.mode == motor::mode::relax,
-        "fn1 reaches output without roll actuation");
+    check(output.aim.ready && output.fold_requested &&
+              output.gimbal.fold.mode == motor::mode::relax,
+        "fn1 reaches output without fold actuation");
 
     input.remote.mouse_yaw = 0.1f;
     input.remote.mouse_pitch = 0.2f;

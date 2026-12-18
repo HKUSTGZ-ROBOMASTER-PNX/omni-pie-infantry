@@ -20,11 +20,11 @@ constexpr motor::dm::config_t dm_config{robot::cfg::dm_position_limit,
     robot::cfg::dm_velocity_limit, robot::cfg::dm_torque_limit, 1.0f, true};
 motor::dm::dm4310 yaw_motor{dm_config, motor::dm::firmware_mode::mit};
 motor::dm::dm4310 pitch_motor{dm_config, motor::dm::firmware_mode::mit};
-motor::dm::dm4310 roll_motor{dm_config, motor::dm::firmware_mode::mit};
+motor::dm::dm4310 fold_motor{dm_config, motor::dm::firmware_mode::mit};
 motor::dm::manager gimbal_motors;
 bool yaw_enabled = false;
 bool pitch_enabled = false;
-bool roll_enabled = false;
+bool fold_enabled = false;
 
 #if DEBUG_TUNE
 void apply_yaw_tuning(robot::gimbal::pid_axis& yaw) noexcept;
@@ -93,9 +93,9 @@ void select_motor_test(robot::gimbal_output& output)
                 output.gimbal.pitch.mode = motor::mode::torque;
                 output.gimbal.pitch.cmd.torque = robot::cfg::motor_test_torque;
                 break;
-            case target::roll:
-                output.gimbal.roll.mode = motor::mode::torque;
-                output.gimbal.roll.cmd.torque = robot::cfg::motor_test_torque;
+            case target::fold:
+                output.gimbal.fold.mode = motor::mode::torque;
+                output.gimbal.fold.cmd.torque = robot::cfg::motor_test_torque;
                 break;
             default:
                 break;
@@ -120,11 +120,11 @@ bool gimbal_motors_register() noexcept
         !gimbal_motors.register_motor(
             pitch_motor, cfg::gimbal_can.instance, cfg::pitch_control_id, cfg::pitch_feedback_id) ||
         !gimbal_motors.register_motor(
-            roll_motor, cfg::gimbal_can.instance, cfg::roll_control_id, cfg::roll_feedback_id))
+            fold_motor, cfg::gimbal_can.instance, cfg::fold_control_id, cfg::fold_feedback_id))
     {
         return false;
     }
-    return gimbal_motors.set_tx_period(roll_motor, cfg::roll_tx_period_us);
+    return gimbal_motors.set_tx_period(fold_motor, cfg::fold_tx_period_us);
 }
 
 void gimbal_thread_entry(ULONG)
@@ -151,7 +151,7 @@ void gimbal_thread_entry(ULONG)
 
         gimbal_motors.update_feedback(yaw_motor);
         gimbal_motors.update_feedback(pitch_motor);
-        gimbal_motors.update_feedback(roll_motor);
+        gimbal_motors.update_feedback(fold_motor);
 
         sensors.read(input);
         input.now_ms = HAL_GetTick();
@@ -165,7 +165,7 @@ void gimbal_thread_entry(ULONG)
         apply(trigger, output.shooter.trigger);
         apply(yaw_motor, output.gimbal.yaw, yaw_enabled);
         apply(pitch_motor, output.gimbal.pitch, pitch_enabled);
-        apply(roll_motor, output.gimbal.roll, roll_enabled);
+        apply(fold_motor, output.gimbal.fold, fold_enabled);
 
         shooter_motors.update();
         gimbal_motors.update();
@@ -177,7 +177,7 @@ void gimbal_thread_entry(ULONG)
         sample.received_ms = HAL_GetTick();
         sample.gimbal.yaw = read_motor(yaw_motor);
         sample.gimbal.pitch = read_motor(pitch_motor);
-        sample.gimbal.roll = read_motor(roll_motor);
+        sample.gimbal.fold = read_motor(fold_motor);
         sample.fric_left = read_motor(fric_left);
         sample.fric_right = read_motor(fric_right);
         sample.trigger = read_motor(trigger);

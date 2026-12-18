@@ -72,7 +72,7 @@ namespace robot
             // Per-frame displacements, rad; the producer must not replay cached mouse input.
             float yaw_delta = 0.0f;
             float pitch_delta = 0.0f;
-            bool roll_enabled = false; // fn1 request; roll actuator behaviour is not implemented yet.
+            bool fold_requested = false; // fn1 toggles the request; actuation is not implemented.
             bool aim_rune = false; // F toggle request; rune aiming is not implemented yet.
             float yaw_target = 0.0f; // continuous world yaw, rad; used in turn mode
         };
@@ -81,14 +81,14 @@ namespace robot
         {
             motor_feedback yaw{};
             motor_feedback pitch{};
-            motor_feedback roll{};
+            motor_feedback fold{};
         };
 
         struct output
         {
             motor_command yaw{};
             motor_command pitch{};
-            motor_command roll{};
+            motor_command fold{};
         };
 
         struct status
@@ -334,7 +334,7 @@ namespace robot
             bool armed_ = false;
             bool fric_enabled_ = false;
             bool autoaim_ = false;
-            bool roll_enabled_ = false;
+            bool fold_requested_ = false;
             bool spin_enabled_ = false;
             bool turn_requested_ = false;
             bool aim_rune_ = false;
@@ -384,7 +384,7 @@ namespace robot
         gimbal::output gimbal{};
         shooter::output shooter{};
         gimbal::status aim{};
-        bool roll_requested = false;
+        bool fold_requested = false;
     };
 
     struct chassis_input

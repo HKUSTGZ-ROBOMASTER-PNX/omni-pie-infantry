@@ -61,7 +61,7 @@ void controller::on_frame(const input& input)
         {
             if (value.fn_1 && !previous_.fn_1)
             {
-                roll_enabled_ = !roll_enabled_;
+                fold_requested_ = !fold_requested_;
             }
             if (value.fn_2 && !previous_.fn_2)
             {
@@ -86,7 +86,7 @@ void controller::on_frame(const input& input)
             }
             if (value.key.C && !previous_.key.C)
             {
-                roll_enabled_ = !roll_enabled_;
+                fold_requested_ = !fold_requested_;
             }
             if (value.key.R && !previous_.key.R)
             {
@@ -168,7 +168,7 @@ command controller::update(const input& input, float dt_s)
         std::abs(value.right_x) > config_.deadband ? -value.right_x * config_.yaw_rate : 0.0f;
     output.gimbal.pitch_rate =
         std::abs(value.right_y) > config_.deadband ? -value.right_y * config_.pitch_rate : 0.0f;
-    output.gimbal.roll_enabled = roll_enabled_;
+    output.gimbal.fold_requested = fold_requested_;
 #if KEYBOARD_CONTROL
     output.gimbal.aim_rune = aim_rune_;
 #endif
@@ -205,7 +205,7 @@ void controller::clear_session()
 {
     fric_enabled_ = false;
     autoaim_ = false;
-    roll_enabled_ = false;
+    fold_requested_ = false;
     spin_enabled_ = false;
     turn_requested_ = false;
     aim_rune_ = false;

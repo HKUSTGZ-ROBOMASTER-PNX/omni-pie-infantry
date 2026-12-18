@@ -66,7 +66,7 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
     output.gimbal = gimbal.command;
     output.aim = gimbal.state;
     output.shooter = shooter_.update(fire, input.shooter, gimbal.state, input.dt_s);
-    output.roll_requested = command.roll_enabled;
+    output.fold_requested = command.fold_requested;
     return output;
 }
 

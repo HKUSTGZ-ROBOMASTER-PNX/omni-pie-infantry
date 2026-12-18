@@ -71,7 +71,7 @@ uint8_t device_timeout_mask(
         mask |= 1U << 1;
     }
     if (offline(gimbal.gimbal.yaw) || offline(gimbal.gimbal.pitch) ||
-        offline(gimbal.gimbal.roll))
+        offline(gimbal.gimbal.fold))
     {
         mask |= 1U << 2;
     }

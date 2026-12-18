@@ -25,15 +25,15 @@ inline constexpr std::uint16_t wheel_rf_id = 0x204;
 
 inline constexpr std::uint16_t yaw_control_id = 0x01;
 inline constexpr std::uint16_t pitch_control_id = 0x02;
-inline constexpr std::uint16_t roll_control_id = 0x03;
+inline constexpr std::uint16_t fold_control_id = 0x03;
 inline constexpr std::uint16_t yaw_feedback_id = 0x11;
 inline constexpr std::uint16_t pitch_feedback_id = 0x12;
-inline constexpr std::uint16_t roll_feedback_id = 0x13;
+inline constexpr std::uint16_t fold_feedback_id = 0x13;
 
 inline constexpr float dm_position_limit = 2.0f * math::two_pi;
 inline constexpr float dm_velocity_limit = 15.0f;
 inline constexpr float dm_torque_limit = 10.0f;
-inline constexpr std::uint32_t roll_tx_period_us = 4000;//us, 250 Hz, for roll motor
+inline constexpr std::uint32_t fold_tx_period_us = 4000;//us, 250 Hz, for fold motor
 
 // DJI speed-loop gains are discrete values tuned for the 1 ms motor tasks.
 inline constexpr pid_params fric_speed_pid{100.0f, 0.0f, 0.0f, 3.0f};
@@ -52,7 +52,7 @@ enum class motor_test_target : std::uint8_t
     wheel_rf,
     yaw,
     pitch,
-    roll,
+    fold,
 };
 
 // Select one motor for direct CAN bring-up. Zero values test enable and feedback without motion.
