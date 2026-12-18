@@ -33,7 +33,7 @@ bool near(float actual, float expected, float tolerance = 0.0001f)
 class recording_axis final : public gimbal::axis_control
 {
 public:
-    motor_command update(const gimbal::axis_ref& reference, const gimbal::axis_state& feedback,
+    motor_command update(const gimbal::axis_ref& reference, const gimbal::axis_feedback& feedback,
         float) override
     {
         ref = reference;
@@ -42,14 +42,15 @@ public:
         return response;
     }
 
-    void reset(const gimbal::axis_state& feedback) override
+    void reset(const gimbal::axis_feedback& feedback) override
     {
-        state = feedback;
+        reset_feedback = feedback;
         ++resets;
     }
 
     gimbal::axis_ref ref{};
-    gimbal::axis_state state{};
+    gimbal::axis_feedback state{};
+    gimbal::axis_feedback reset_feedback{};
     motor_command response{motor::mode::torque, {}};
     unsigned updates = 0;
     unsigned resets = 0;
@@ -114,8 +115,9 @@ void test_axis()
 
     config.vel = {0.0f, 0.0f, 1.0f, 0.0f};
     gimbal::pid_axis derivative(config);
-    derivative.reset({3.0f, 2.0f});
-    check(near(derivative.update({3.0f, 2.0f, 0.0f}, {3.0f, 2.0f}, 0.01f).cmd.torque, 0.0f),
+    const gimbal::axis_feedback measured{{3.0f, 2.0f}, {-0.5f, -1.0f}};
+    derivative.reset(measured);
+    check(near(derivative.update({3.0f, 2.0f, 0.0f}, measured, 0.01f).cmd.torque, 0.0f),
         "PID reset seeds derivative history without a kick");
     config.ff = {0.0f, 2.0f, 3.0f, 4.0f, 1.0f};
     config.vel = {};
@@ -145,6 +147,10 @@ void test_gimbal()
     gimbal::feedback feedback{};
     feedback.yaw.state = motor::state::online;
     feedback.pitch.state = motor::state::online;
+    feedback.yaw.fdb.position = 0.7f;
+    feedback.yaw.fdb.velocity = -3.0f;
+    feedback.pitch.fdb.position = -0.4f;
+    feedback.pitch.fdb.velocity = 0.2f;
     gimbal::command command{};
     command.mode = gimbal::mode::manual;
     command.yaw_rate = 1.0f;
@@ -152,8 +158,19 @@ void test_gimbal()
     auto output = controller.update(command, attitude, {}, feedback, 1000, 0.01f);
     check(output.state.ready && near(yaw.ref.pos, 1.11f),
         "Gimbal seeds measured angle and integrates rate plus one frame displacement");
+    check(near(yaw.reset_feedback.attitude.pos, 1.0f) &&
+              near(yaw.reset_feedback.motor.pos, 0.7f) &&
+              near(pitch.reset_feedback.motor.vel, 0.2f),
+        "Mode entry seeds both axes with their own attitude and motor feedback");
+    check(near(pitch.state.motor.pos, -0.4f) && near(pitch.state.motor.vel, 0.2f) &&
+              near(pitch.state.attitude.pos, 0.0f),
+        "Pitch passes driver coordinates independently of its world angle");
     command.yaw_delta = 0.0f;
+    feedback.yaw.fdb.position = 0.67f;
     controller.update(command, attitude, {}, feedback, 1000, 0.01f);
+    check(near(yaw.state.attitude.pos, 1.0f) && near(yaw.state.attitude.vel, 0.0f) &&
+              near(yaw.state.motor.pos, 0.67f) && near(yaw.state.motor.vel, -3.0f),
+        "Stationary world yaw and counter-rotating motor reach the same axis update");
     check(near(yaw.ref.pos, 1.12f), "Producer clears displacement on cached input cycles");
     check(output.command.fold.mode == motor::mode::relax,
         "Fold remains an interface only and never drives its motor");
@@ -209,8 +226,8 @@ void test_gimbal()
     attitude.gyro = {1.0f, 2.0f, 3.0f};
     controller.update(command, attitude, {}, feedback, 1101, 0.01f);
     const float yaw_rate = (std::sin(0.4f) * 2.0f + std::cos(0.4f) * 3.0f) / std::cos(0.2f);
-    check(near(yaw.state.vel, yaw_rate) &&
-              near(pitch.state.vel, std::cos(0.4f) * 2.0f - std::sin(0.4f) * 3.0f),
+    check(near(yaw.state.attitude.vel, yaw_rate) &&
+              near(pitch.state.attitude.vel, std::cos(0.4f) * 2.0f - std::sin(0.4f) * 3.0f),
         "Gimbal converts body gyro to ZYX Euler rates before passing axis feedback");
 }
 
@@ -513,8 +530,11 @@ void test_chassis_modes()
     input.remote.chassis.wz = 3.0f;
     check(matches(controller.update(input), 0.0f, 0.0f, 3.0f),
         "Decoupled spin uses requested angular speed without adding follow");
-    input.remote.chassis.wz = 0.0f;
     input.remote.chassis.vx = 1.0f;
+    input.yaw.fdb.position = config.chassis.yaw_front - pi / 2.0f;
+    check(matches(controller.update(input), 0.0f, -1.0f, 3.0f),
+        "Decoupled translation follows view yaw while retaining the requested spin");
+    input.remote.chassis.wz = 0.0f;
     struct translation_case
     {
         float theta;
@@ -591,6 +611,10 @@ void test_decoupled_yaw_hold()
 
     input.remote.chassis.mode = chassis::mode::decoupled;
     input.remote.chassis.wz = 3.0f;
+    input.gimbal.yaw.fdb.position = -0.03f;
+    input.gimbal.yaw.fdb.velocity = -3.0f;
+    check(near(controller.update(input).gimbal.yaw.cmd.torque, 0.0f),
+        "World PID sees no yaw error when motor motion cancels chassis spin");
     input.attitude.total_yaw = 1.2f;
     check(near(controller.update(input).gimbal.yaw.cmd.torque, -1.2f),
         "Entering decoupled spin retains yaw reference and opposes positive world yaw drift");

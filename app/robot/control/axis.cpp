@@ -21,14 +21,15 @@ pid_axis::pid_axis(const cfg::axis_params& config)
 {
 }
 
-motor_command pid_axis::update(const axis_ref& ref, const axis_state& state, float dt_s)
+motor_command pid_axis::update(const axis_ref& ref, const axis_feedback& feedback, float dt_s)
 {
+    const auto& state = feedback.attitude;
     // This replaceable adapter may be used on its own; protect PID history and dt division.
     if (config_.mode == motor::mode::relax || !std::isfinite(dt_s) || dt_s <= 0.0f ||
         !std::isfinite(ref.pos) || !std::isfinite(ref.vel) || !std::isfinite(ref.acc) ||
         !std::isfinite(state.pos) || !std::isfinite(state.vel) || !(ref.min_pos <= ref.max_pos))
     {
-        reset(state);
+        reset(feedback);
         return {};
     }
 
@@ -44,7 +45,7 @@ motor_command pid_axis::update(const axis_ref& ref, const axis_state& state, flo
     if (!std::isfinite(predicted) || !std::isfinite(velocity) || !std::isfinite(pos_ki) ||
         !std::isfinite(pos_kd) || !std::isfinite(vel_ki) || !std::isfinite(vel_kd))
     {
-        reset(state);
+        reset(feedback);
         return {};
     }
 
@@ -75,7 +76,7 @@ motor_command pid_axis::update(const axis_ref& ref, const axis_state& state, flo
     // NaN is not removed by clamping and cannot be converted to an integer current.
     if (!std::isfinite(pos_.result) || !std::isfinite(vel_.result) || !std::isfinite(effort))
     {
-        reset(state);
+        reset(feedback);
         return {};
     }
 
@@ -94,8 +95,9 @@ motor_command pid_axis::update(const axis_ref& ref, const axis_state& state, flo
     return output;
 }
 
-void pid_axis::reset(const axis_state& state)
+void pid_axis::reset(const axis_feedback& feedback)
 {
+    const auto& state = feedback.attitude;
     // Reset is also called on bad input; never seed derivative history with NaN.
     const float position = std::isfinite(state.pos) ? state.pos : 0.0f;
     const float velocity = std::isfinite(state.vel) ? state.vel : 0.0f;

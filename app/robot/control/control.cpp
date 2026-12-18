@@ -72,7 +72,7 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
 
 void gimbal_control::reset(const gimbal_input& input)
 {
-    gimbal_.reset(input.attitude);
+    gimbal_.reset(input.attitude, input.gimbal);
     shooter_.reset(input.shooter);
     session_ = input.remote.session;
     shots_ = input.remote.shots;

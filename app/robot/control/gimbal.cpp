@@ -39,6 +39,11 @@ bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state
     return std::isfinite(yaw.vel) && std::isfinite(pitch.vel);
 }
 
+axis_feedback axis_sample(const axis_state& attitude, const motor_feedback& motor)
+{
+    return {attitude, {motor.fdb.position, motor.fdb.velocity}};
+}
+
 void limit(axis_ref& ref, float minimum, float maximum)
 {
     const float position = std::clamp(ref.pos, minimum, maximum);
@@ -105,7 +110,7 @@ result controller::update(const command& command, const imu::attitude::state& at
         now_ms - attitude.received_ms > config_.attitude_timeout_ms || !motors_online ||
         !read_axes(attitude, yaw, pitch))
     {
-        reset(attitude);
+        reset(attitude, feedback);
         return {};
     }
 
@@ -122,7 +127,7 @@ result controller::update(const command& command, const imu::attitude::state& at
     const auto next_mode = tracking ? mode::autoaim : mode::manual;
     if (next_mode != mode_)
     {
-        reset(attitude);
+        reset(attitude, feedback);
         mode_ = next_mode;
     }
 
@@ -155,12 +160,12 @@ result controller::update(const command& command, const imu::attitude::state& at
     limit(pitch_ref_, config_.pitch_min, config_.pitch_max);
 
     result output{};
-    output.command.yaw = yaw_.update(yaw_ref_, yaw, dt_s);
-    output.command.pitch = pitch_.update(pitch_ref_, pitch, dt_s);
+    output.command.yaw = yaw_.update(yaw_ref_, axis_sample(yaw, feedback.yaw), dt_s);
+    output.command.pitch = pitch_.update(pitch_ref_, axis_sample(pitch, feedback.pitch), dt_s);
     // A failed axis invalidates this cycle's aim status and both axis outputs.
     if (!valid(output.command.yaw) || !valid(output.command.pitch))
     {
-        reset(attitude);
+        reset(attitude, feedback);
         return {};
     }
 
@@ -173,7 +178,7 @@ result controller::update(const command& command, const imu::attitude::state& at
     return output;
 }
 
-void controller::reset(const imu::attitude::state& attitude)
+void controller::reset(const imu::attitude::state& attitude, const feedback& motors)
 {
     axis_state yaw{};
     axis_state pitch{};
@@ -185,8 +190,8 @@ void controller::reset(const imu::attitude::state& attitude)
     }
     yaw_ref_ = {yaw.pos, 0.0f, 0.0f};
     pitch_ref_ = {pitch.pos, 0.0f, 0.0f};
-    yaw_.reset(yaw);
-    pitch_.reset(pitch);
+    yaw_.reset(axis_sample(yaw, motors.yaw));
+    pitch_.reset(axis_sample(pitch, motors.pitch));
     mode_ = mode::off;
 }
 } // namespace gimbal

@@ -28,6 +28,10 @@ referee::read() ─────────────────────�
 - `gimbal::controller` 通过两个非拥有的 `axis_control&` 调用 Yaw/Pitch 控制器；
   被引用对象必须活得更久。当前 `pid_axis` 单独实现串级 PID、预测和前馈，替换控制律不需要改 Gimbal。
   `axis_ref` 包含位置边界，替换控制律也须遵守；预测后的 Pitch 目标和向外前馈不能越过边界。
+  每轴的 `update` 和 `reset` 都接收 `axis_feedback`，引用仅在调用期间有效。
+  `attitude` 是与目标同坐标系的世界角和欧拉角速度，`motor` 是该轴驱动上报的位置和速度，
+  单位均为 rad 和 rad/s。两路取自本次输入快照，采样时刻可能不同。PID 使用 `attitude` 闭环。
+  故障复位时电机反馈可能已过期，控制器应在恢复有效更新后再使用它生成目标。
 - 所有电机结果均为 `motor_command`，包含模式和命令值，默认 `relax`，不包含上下板协议。
   Fold 仅传递 `fold_requested`，实际 Fold 电机保持 `relax`。
 

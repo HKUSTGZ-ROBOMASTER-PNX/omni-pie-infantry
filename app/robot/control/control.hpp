@@ -117,8 +117,14 @@ namespace robot
 
         struct axis_state
         {
-            float pos = 0.0f; // rad, same frame and wrap convention as axis_ref
+            float pos = 0.0f; // rad
             float vel = 0.0f; // rad/s
+        };
+
+        struct axis_feedback
+        {
+            axis_state attitude{}; // World angle and Euler rate, in the axis_ref frame.
+            axis_state motor{};    // Driver-reported angle and speed, in motor coordinates.
         };
 
         class axis_control
@@ -126,8 +132,9 @@ namespace robot
         public:
             virtual ~axis_control() = default;
 
-            virtual motor_command update(const axis_ref& ref, const axis_state& state, float dt_s) = 0;
-            virtual void reset(const axis_state& state) = 0;
+            virtual motor_command update(
+                const axis_ref& ref, const axis_feedback& feedback, float dt_s) = 0;
+            virtual void reset(const axis_feedback& feedback) = 0;
         };
 
         class controller
@@ -139,7 +146,7 @@ namespace robot
             // Caller supplies finite positive dt_s; this module owns IMU/vision freshness.
             result update(const command& command, const imu::attitude::state& attitude,
                 const vision::target& vision, const feedback& feedback, uint32_t now_ms, float dt_s);
-            void reset(const imu::attitude::state& attitude);
+            void reset(const imu::attitude::state& attitude, const feedback& motors);
 
         private:
             cfg::gimbal_params config_;
@@ -155,8 +162,9 @@ namespace robot
         public:
             explicit pid_axis(const cfg::axis_params& config);
 
-            motor_command update(const axis_ref& ref, const axis_state& state, float dt_s) override;
-            void reset(const axis_state& state) override;
+            motor_command update(
+                const axis_ref& ref, const axis_feedback& feedback, float dt_s) override;
+            void reset(const axis_feedback& feedback) override;
             void set_pid_params(
                 const cfg::pid_params& position, const cfg::pid_params& velocity) noexcept;
 
