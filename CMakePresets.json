@@ -14,6 +14,11 @@
             "cacheVariables": { "BOARD": "h723_mc02" }
         },
         {
+            "name": "h723_acquisition",
+            "inherits": "h723_mc02",
+            "cacheVariables": { "ENABLE_ACQUISITION": "ON", "ACQUISITION_CHANNEL_COUNT": "2" }
+        },
+        {
             "name": "f407_cboard",
             "inherits": "base",
             "cacheVariables": { "BOARD": "f407_cboard" }
@@ -21,6 +26,7 @@
     ],
     "buildPresets": [
         { "name": "h723_mc02", "configurePreset": "h723_mc02" },
+        { "name": "h723_acquisition", "configurePreset": "h723_acquisition" },
         { "name": "f407_cboard", "configurePreset": "f407_cboard" }
     ]
 }
