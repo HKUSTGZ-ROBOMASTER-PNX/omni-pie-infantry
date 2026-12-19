@@ -67,8 +67,15 @@ struct remote_params
     float wheel_release = 0.2f;
 };
 
+struct mit_params
+{
+    float kp = 0.0f;
+    float kd = 0.0f;
+};
+
 struct gimbal_params
 {
+    mit_params fold_mit{};
     uint32_t attitude_timeout_ms = 30;
     uint32_t vision_timeout_ms = 100;
     float yaw_rate_limit = 0.0f; // rad/s; positive limits are required to enable control

@@ -8,7 +8,8 @@ namespace robot
 {
 gimbal_control::gimbal_control(gimbal::axis_control& yaw, gimbal::axis_control& pitch,
     const cfg::control_params& config)
-    : gimbal_(yaw, pitch, config.gimbal), shooter_(config.shooter), config_(config)
+    : gimbal_(yaw, pitch, config.gimbal), fold_(config.gimbal.fold_mit),
+      shooter_(config.shooter), config_(config)
 {
 }
 
@@ -20,7 +21,7 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
     // Cached values survive a stopped producer; timestamps prevent stale actuation.
     // A missed deadline also discards integrated targets and pending shots.
     if (!input.remote.armed || !sample_valid ||
-        input.now_ms - input.remote.received_ms > config_.command_timeout_ms)
+        input.now_ms - input.remote.received_ms > config_.command_timeout_ms)//TODO: remote不超时
     {
         // Cooling continues while disarmed, but stale feedback or an invalid dt cannot grant heat.
         if (sample_valid)
@@ -44,6 +45,7 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
     mouse_yaw_ = input.remote.mouse_yaw;
     mouse_pitch_ = input.remote.mouse_pitch;
     auto fire = input.remote.shooter;
+    
     if (!fire.aim_required && !fire.continuous)
     {
         // Coalesce delayed gestures to one event; never queue a catch-up burst after a stall.
@@ -64,6 +66,12 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
     // Shooter sees this cycle's aim result, never a cached result from the previous tick.
     gimbal_output output{};
     output.gimbal = gimbal.command;
+    if (input.fold_target && input.gimbal.fold.state == motor::state::online)
+    {
+        const auto& motor = input.gimbal.fold.fdb;
+        output.gimbal.fold = fold_.update(
+            *input.fold_target, {{}, {motor.position, motor.velocity}}, input.dt_s);
+    }
     output.aim = gimbal.state;
     output.shooter = shooter_.update(fire, input.shooter, gimbal.state, input.dt_s);
     output.fold_requested = command.fold_requested;

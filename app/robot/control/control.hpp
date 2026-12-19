@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace robot
 {
@@ -113,6 +114,7 @@ namespace robot
             // Control laws that predict targets must also respect these position bounds.
             float min_pos = -std::numeric_limits<float>::infinity();
             float max_pos = std::numeric_limits<float>::infinity();
+            float torque_ff = 0.0f; // MIT feedforward, N m
         };
 
         struct axis_state
@@ -155,6 +157,24 @@ namespace robot
             axis_ref yaw_ref_{};
             axis_ref pitch_ref_{};
             gimbal::mode mode_ = gimbal::mode::off;
+        };
+
+        // MIT references are already in motor coordinates.
+        class mit_axis final : public axis_control
+        {
+        public:
+            explicit mit_axis(cfg::mit_params params) : params_(params)
+            {
+            }
+
+            motor_command update(
+                const axis_ref& ref, const axis_feedback& feedback, float dt_s) override;
+            void reset(const axis_feedback&) override
+            {
+            }
+
+        private:
+            cfg::mit_params params_;
         };
 
         class pid_axis final : public axis_control
@@ -385,6 +405,7 @@ namespace robot
         vision::feedback vision_feedback{};
         gimbal::feedback gimbal{};
         shooter::feedback shooter{};
+        std::optional<gimbal::axis_ref> fold_target{};
     };
 
     struct gimbal_output
@@ -417,6 +438,7 @@ namespace robot
 
     private:
         gimbal::controller gimbal_;
+        gimbal::mit_axis fold_;
         shooter::controller shooter_;
         cfg::control_params config_;
         uint32_t session_ = 0;

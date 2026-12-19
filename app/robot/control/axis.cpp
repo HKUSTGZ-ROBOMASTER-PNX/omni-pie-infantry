@@ -1,4 +1,5 @@
 #include "control.hpp"
+#include "configs/robot_config.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,27 @@ constexpr auto pid_mode =
     ::control::pid_mode::position | ::control::pid_mode::derivative_on_measurement;
 
 } // namespace
+
+motor_command mit_axis::update(const axis_ref& ref, const axis_feedback&, float)
+{
+    if (!(params_.kp >= 0.0f && params_.kp <= 500.0f) ||
+        !(params_.kd >= 0.0f && params_.kd <= 5.0f) ||
+        !(ref.pos >= ref.min_pos && ref.pos <= ref.max_pos) ||
+        std::abs(ref.pos) > cfg::dm_position_limit || !std::isfinite(ref.vel) ||
+        !std::isfinite(ref.torque_ff))
+    {
+        return {};
+    }
+
+    motor_command output{};
+    output.mode = motor::mode::mit;
+    output.cmd.position = ref.pos;
+    output.cmd.velocity = std::clamp(ref.vel, -cfg::dm_velocity_limit, cfg::dm_velocity_limit);
+    output.cmd.kp = params_.kp;
+    output.cmd.kd = params_.kd;
+    output.cmd.torque = std::clamp(ref.torque_ff, -cfg::dm_torque_limit, cfg::dm_torque_limit);
+    return output;
+}
 
 pid_axis::pid_axis(const cfg::axis_params& config)
     : config_(config),

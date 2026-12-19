@@ -81,11 +81,12 @@ inline constexpr chassis_params chassis{
 
 // Fill measured limits and tuned gains before enabling actuator output.
 inline constexpr remote_params remote{};
-inline constexpr gimbal_params gimbal{};
+inline constexpr mit_params fold_mit{0.0f, 0.0f}; // kp, kd
+inline constexpr gimbal_params gimbal{fold_mit};
 inline constexpr shooter_params shooter{};
-inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::mode::relax, 0.0f,
+inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::mode::torque, 0.0f,
     yaw_cmd_limit};
-inline constexpr axis_params pitch_axis{};
+inline constexpr axis_params pitch_axis{{}, {}, {}, motor::mode::torque};
 
 inline constexpr control_params control{remote, gimbal, shooter, chassis, 0.02f};
 inline constexpr thread_params gimbal_thread{4096, 4, 1};
