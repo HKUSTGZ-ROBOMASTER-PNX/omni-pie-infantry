@@ -9,6 +9,11 @@
 #include "main.h"
 #include "tx_api.h"
 
+#if ENABLE_ACQUISITION
+#include "acquisition.hpp"
+static_assert(acquisition::channel_count == 2U, "Gimbal acquisition records two IMU channels");
+#endif
+
 namespace
 {
 motor::dji::m3508 fric_left{motor::dji::m3508::gear_ratio::direct_drive};
@@ -141,6 +146,10 @@ void gimbal_thread_entry(ULONG)
         return;
     }
 
+#if ENABLE_ACQUISITION
+    acquisition::init();
+#endif
+
     gimbal_input input{};
     uint32_t previous_ms = HAL_GetTick();
     for (;;)
@@ -154,6 +163,9 @@ void gimbal_thread_entry(ULONG)
         gimbal_motors.update_feedback(fold_motor);
 
         sensors.read(input);
+#if ENABLE_ACQUISITION
+        acquisition::record({input.attitude.temperature, input.attitude.gyro.z});
+#endif
         input.now_ms = HAL_GetTick();
         input.dt_s = static_cast<float>(input.now_ms - previous_ms) * 0.001f;
         previous_ms = input.now_ms;
@@ -196,8 +208,8 @@ namespace robot::debug
 {
 struct axis_tune
 {
-    cfg::pid_params position;
-    cfg::pid_params velocity;
+    cfg::pid_params position_pid;
+    cfg::pid_params velocity_pid;
 };
 
 // The debugger writes these gains. The Gimbal thread samples them for the next cycle.
@@ -208,8 +220,8 @@ namespace
 {
 void apply_yaw_tuning(robot::gimbal::pid_axis& yaw) noexcept
 {
-    const auto& position = robot::debug::debug_yaw.position;
-    const auto& velocity = robot::debug::debug_yaw.velocity;
+    const auto& position = robot::debug::debug_yaw.position_pid;
+    const auto& velocity = robot::debug::debug_yaw.velocity_pid;
     yaw.set_pid_params({position.kp, position.ki, position.kd, position.max_iout},
         {velocity.kp, velocity.ki, velocity.kd, velocity.max_iout});
 }
