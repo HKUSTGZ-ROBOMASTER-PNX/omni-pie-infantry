@@ -33,7 +33,22 @@ referee::read() ─────────────────────�
   单位均为 rad 和 rad/s。两路取自本次输入快照，采样时刻可能不同。PID 使用 `attitude` 闭环。
   故障复位时电机反馈可能已过期，控制器应在恢复有效更新后再使用它生成目标。
 - 所有电机结果均为 `motor_command`，包含模式和命令值，默认 `relax`，不包含上下板协议。
-  Fold 仅传递 `fold_requested`，实际 Fold 电机保持 `relax`。
+  Yaw、Pitch 使用 `pid_axis` 输出力矩。Yaw 调参字段为 `debug_yaw.position_pid` 和
+  `debug_yaw.velocity_pid`。
+- Fold 使用 `mit_axis`，增益见 `robot_config.hpp` 的 `fold_mit`。
+  `gimbal_input::fold_target` 提供电机位置（rad）、速度（rad/s）和前馈力矩（N·m）。
+  未给目标或 Fold 离线时保持 `relax`。目前 `fold_requested` 仅传递请求，不生成目标。
+
+### PNX Studio 高速采集
+
+用 `cmake --preset h723_acquisition` 和 `cmake --build --preset h723_acquisition` 构建采集固件。
+`TaskGimbal` 在进入循环前初始化一次，随后每个循环记录一次现有 IMU 快照。双通道依次为
+`imu_temperature_c`（℃）和 `imu_gyro_z_rad_s`（IMU Z 轴角速度，rad/s）。温度沿用 IMU
+服务最近一次的值，因此相邻多帧可以相同。等 IMU 有有效反馈再开始测试。
+
+Studio 选择与板上程序匹配的 `build/h723_acquisition/embedded_framework.elf`，打开「高速采集」，
+选择 `Compact float channels + DWT timestamp`，按名义 1000 Hz、Batch Size 1024 和 Poll Period
+10 ms 测试。实际记录速率以 DWT 时间戳为准。采集可在执行器失能时完成。
 
 ### 遥控映射
 
@@ -61,7 +76,7 @@ referee::read() ─────────────────────�
 | SHIFT 按住 | Decoupled；未开启小陀螺时底盘角速度为零，释放后恢复 Follow |
 | R 按下沿 | 退出小陀螺；换头期间底盘停转、停止平移，云台固定转 180°，到位后切换 Front/Rear |
 | F 按下沿 | 切换 `aim_rune`，打符模式的下游处理待接入 |
-| C 按下沿 | 切换 Fold 请求，与 fn1 相同；实际 Fold 输出待接入 |
+| C 按下沿 | 切换 Fold 请求，与 fn1 相同 |
 | X 按下沿 | 切换 `high_frequency`，解锁后初始为高弹频；速度选择待接入 |
 | 左键按住 | 请求持续手动开火，仍受摩擦轮、热量和拨弹保护限制 |
 | 右键按住 | 跟随自瞄；释放即回到手动云台 |
