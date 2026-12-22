@@ -9,9 +9,9 @@ namespace robot::cfg
 {
 inline constexpr bsp::can::config shooter_can{
     bsp::can::handle::fdcan1, bsp::can::id_type::standard};
-inline constexpr bsp::can::config chassis_can{
-    bsp::can::handle::fdcan2, bsp::can::id_type::standard};
 inline constexpr bsp::can::config gimbal_can{
+    bsp::can::handle::fdcan2, bsp::can::id_type::standard};
+inline constexpr bsp::can::config chassis_can{
     bsp::can::handle::fdcan3,  bsp::can::id_type::standard};
 
 inline constexpr std::uint16_t fric_left_id = 0x201;
