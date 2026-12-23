@@ -171,17 +171,14 @@ void input_thread_entry(ULONG)
     using namespace robot;
 
     auto gimbal_source = gimbal_feedback.subscribe();
-    auto chassis_source = chassis_feedback.subscribe();
     auto attitude = imu::attitude::output.subscribe();
     auto targets = vision::targets.subscribe();
-    if (!gimbal_source.valid() || !chassis_source.valid() || !attitude.valid() ||
-        !targets.valid())
+    if (!gimbal_source.valid() || !attitude.valid() || !targets.valid())
     {
         return;
     }
 
     gimbal_sample gimbal_motors{};
-    chassis_sample chassis_motors{};
     gimbal_input gimbal{};
     chassis_input chassis{};
     referee_samples referee_data{};
@@ -195,7 +192,6 @@ void input_thread_entry(ULONG)
     for (;;)
     {
         gimbal_source.read(gimbal_motors);
-        chassis_source.read(chassis_motors);
         attitude.read(gimbal.attitude);
         targets.read(gimbal.vision);
         const uint32_t now_ms = HAL_GetTick();
@@ -232,14 +228,7 @@ void input_thread_entry(ULONG)
         // Consume R synchronously; only persistent turn targets cross latest-value topics.
         update_head(command, gimbal_motors, gimbal.attitude, now_ms, heading);
         gimbal.remote = command;
-        gimbal.received_ms = gimbal_motors.received_ms;
-        gimbal.gimbal = gimbal_motors.gimbal;
-        gimbal.shooter.fric_left = gimbal_motors.fric_left;
-        gimbal.shooter.fric_right = gimbal_motors.fric_right;
-        gimbal.shooter.trigger = gimbal_motors.trigger;
         chassis.remote = command;
-        chassis.received_ms = chassis_motors.received_ms;
-        chassis.chassis = chassis_motors.chassis;
         chassis.yaw = gimbal_motors.gimbal.yaw;
         chassis.yaw_received_ms = gimbal_motors.received_ms;
         update_referee(gimbal, referee_data);

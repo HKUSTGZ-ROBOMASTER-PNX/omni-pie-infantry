@@ -19,6 +19,17 @@ namespace robot
         motor::feedback_t fdb{};
     };
 
+    inline motor_feedback read_motor(const motor::motor& instance)
+    {
+        // A new CAN frame marks the motor online before this cycle's health_tick().
+        auto state = instance.motor_state;
+        if (state == motor::state::online && instance.is_blocked())
+        {
+            state = motor::state::blocked;
+        }
+        return {state, instance.fdb};
+    }
+
     struct motor_command
     {
         // current/voltage keep the driver's raw units; mode must be supported by the motor.
@@ -393,7 +404,7 @@ namespace robot
         chassis::feedback chassis{};
     };
 
-    // TaskInput assembles snapshots; control tasks set their own now_ms/dt_s before updating.
+    // TaskInput supplies shared inputs. Each control task fills local motors and timing.
     struct gimbal_input
     {
         uint32_t now_ms = 0;

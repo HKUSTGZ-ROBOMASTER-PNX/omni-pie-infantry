@@ -41,11 +41,6 @@ void configure_speed_pid(motor::dji::motor& instance, const robot::cfg::pid_para
     instance.speed_pid.max_iout = config.max_iout;
 }
 
-robot::motor_feedback read_motor(const motor::motor& instance)
-{
-    return {instance.motor_state, instance.fdb};
-}
-
 void apply(motor::dji::motor& instance, const robot::motor_command& command)
 {
     instance.motor_mode = command.mode;
@@ -154,6 +149,8 @@ void gimbal_thread_entry(ULONG)
     uint32_t previous_ms = HAL_GetTick();
     for (;;)
     {
+        sensors.read(input);
+        input.received_ms = HAL_GetTick();
         shooter_motors.update_feedback(fric_left);
         shooter_motors.update_feedback(fric_right);
         shooter_motors.update_feedback(trigger);
@@ -162,7 +159,12 @@ void gimbal_thread_entry(ULONG)
         gimbal_motors.update_feedback(pitch_motor);
         gimbal_motors.update_feedback(fold_motor);
 
-        sensors.read(input);
+        input.gimbal.yaw = read_motor(yaw_motor);
+        input.gimbal.pitch = read_motor(pitch_motor);
+        input.gimbal.fold = read_motor(fold_motor);
+        input.shooter.fric_left = read_motor(fric_left);
+        input.shooter.fric_right = read_motor(fric_right);
+        input.shooter.trigger = read_motor(trigger);
 #if ENABLE_ACQUISITION
         acquisition::record({input.attitude.temperature, input.attitude.gyro.z});
 #endif
@@ -170,7 +172,7 @@ void gimbal_thread_entry(ULONG)
         input.dt_s = static_cast<float>(input.now_ms - previous_ms) * 0.001f;
         previous_ms = input.now_ms;
 
-        auto output = control.update(input);
+        auto output = control.update(input);//turret
         select_motor_test(output);
         apply(fric_left, output.shooter.fric_left);
         apply(fric_right, output.shooter.fric_right);
@@ -185,15 +187,15 @@ void gimbal_thread_entry(ULONG)
         shooter_motors.transmit(now_us);
         gimbal_motors.transmit(now_us);
 
-        gimbal_sample sample{};
-        sample.received_ms = HAL_GetTick();
-        sample.gimbal.yaw = read_motor(yaw_motor);
-        sample.gimbal.pitch = read_motor(pitch_motor);
-        sample.gimbal.fold = read_motor(fold_motor);
-        sample.fric_left = read_motor(fric_left);
-        sample.fric_right = read_motor(fric_right);
-        sample.trigger = read_motor(trigger);
-        gimbal_feedback.publish(sample);
+        // Manager update advances health without consuming another CAN frame.
+        input.gimbal.yaw.state = yaw_motor.motor_state;
+        input.gimbal.pitch.state = pitch_motor.motor_state;
+        input.gimbal.fold.state = fold_motor.motor_state;
+        input.shooter.fric_left.state = fric_left.motor_state;
+        input.shooter.fric_right.state = fric_right.motor_state;
+        input.shooter.trigger.state = trigger.motor_state;
+        gimbal_feedback.publish({input.received_ms, input.gimbal, input.shooter.fric_left,
+            input.shooter.fric_right, input.shooter.trigger});
         gimbal_outputs.publish(output);
 
 #if DEBUG_TUNE

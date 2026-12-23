@@ -6,12 +6,12 @@
 
 `robot/control/control.hpp` 集中定义业务数据和接口；`control.cpp` 只组织两条控制链。
 Remote、Gimbal、Shooter、Chassis 业务函数及四个任务入口已实现，Vision 已接入 USB 收发。
-TaskInput 已聚合遥控、姿态、视觉目标、电机反馈和裁判数据，并生成视觉遥测。
-VT03 已由 Input 接入 UART DMA；电机硬件采集和实际电机发送尚未完成，当前默认参数也不会使能电机。
+TaskInput 聚合遥控、姿态、视觉目标和裁判数据，处理换头并生成视觉遥测。
+VT03 由 Input 接入 UART DMA。云台和底盘任务各自读取本地电机反馈、执行控制并发送 CAN 命令。
 下面第 1～31 节保留为架构设计参考，其中示例文件、API、CAN 编号不代表当前接线。
 
 ```text
-VT03 receiver / gimbal_feedback / chassis_feedback ─┐
+VT03 receiver / gimbal_feedback ────────────────────┐
 imu::attitude::output / vision::targets ─────────────┼→ TaskInput
 referee::read() ────────────────────────────────────┘     ├→ gimbal_inputs → TaskGimbal
                                                         ├→ chassis_inputs → TaskChassis
@@ -153,10 +153,11 @@ R 会清除进入换头前的小陀螺状态；换头期间的新 R 不排队。
   `chassis_feedback`（`chassis_sample`），每个 topic 仅一个写入者。
   输入发布者在任务上下文发布完整副本，不能在 ISR 使用依赖 mutex 的 `msg::topic`。
   `gimbal_sample` 仅含云台及三个发射电机反馈，裁判字段由 Input 填写。
-  Input 同时把 Yaw 电机反馈复制到 `chassis_input.yaw`，保留独立的 `yaw_received_ms`，
-  不用轮电机时间代替 Yaw 时间；两种底盘模式都需要这个机械角度来转换平移方向。
-  Input 是 `gimbal_inputs/chassis_inputs` 的唯一写入者；两条控制任务只覆盖 `now_ms/dt_s`，
-  分别按自身执行时间计算控制周期。`remote_commands` 已删除，映射结果直接放入完整输入。
+  Input 读取 `gimbal_feedback` 处理换头，并把 Yaw 机械反馈及原快照时间传给底盘的
+  `yaw` 和 `yaw_received_ms`。Debug 订阅两组反馈，Input 无需订阅 `chassis_feedback`。
+  Input 发布的 `gimbal_inputs/chassis_inputs` 保留本地电机字段的默认值。
+  控制任务读取公共输入后，在本地填写电机反馈和 `now_ms/dt_s`。
+  `received_ms` 记录本轮电机采样开始时间，单个电机的 CAN 反馈是否超时由驱动判断。
 - `msg` 的 mutex 只保护快照复制，不跨越控制计算；忙时保留旧快照，由时间检查判断能否继续使用。
   `gimbal_outputs/chassis_outputs` 目前用于结果观察，发布竞争允许跳过一次；
   接电机时应在各自控制线程直接应用本周期输出，不将这些无时戳的缓存当成可靠电机发送队列。
@@ -177,7 +178,8 @@ R 会清除进入换头前的小陀螺状态；换头期间的新 R 不排队。
 - IMU 使用 `imu::attitude::state`。姿态、陀螺仪和视觉角度必须先统一到相同坐标系；
   当前 Gimbal 按 ZYX 姿态把机体系角速度换成 Euler 角速度，不能把原始 gyro 分量直接当作轴角速度。
   BMI088/DMIMU 的轴向和安装关系仍需采集方统一。
-- 电机采集方在 `health_tick(dt)` 后填写 `motor_feedback::state`。
+- 每个电机每轮读取一次完整反馈。管理器执行 `health_tick(dt)` 后，控制任务只更新
+  `motor_feedback::state`，复用本轮位置、速度等数据发布快照。
   `cfg::control.feedback_timeout_ms` 仅用于电机快照，保留当前 `UINT32_MAX` 设置。
   发射的 `heat_valid` 由裁判链路在线状态和状态包、热量包是否已收到决定，
   `heat_sequence` 只在新热量观测时变化。本地按开始拨弹预扣热量，取消/失能不退还未确认的预扣。

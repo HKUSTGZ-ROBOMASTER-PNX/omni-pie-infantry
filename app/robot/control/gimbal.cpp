@@ -100,7 +100,7 @@ result controller::update(const command& command, const imu::attitude::state& at
             command.mode == mode::turn) &&
         std::isfinite(command.yaw_rate) && std::isfinite(command.pitch_rate) &&
         std::isfinite(command.yaw_delta) && std::isfinite(command.pitch_delta) &&
-        (command.mode != mode::turn || std::isfinite(command.yaw_target));
+        (command.mode != mode::turn || std::isfinite(command.yaw_target));//HINT：保护
     const bool motors_online =
         feedback.yaw.state == motor::state::online && feedback.pitch.state == motor::state::online;
     // A stale/calibrating IMU or offline actuator cannot support closed-loop control.
@@ -119,7 +119,7 @@ result controller::update(const command& command, const imu::attitude::state& at
                               now_ms - vision.received_ms <= config_.vision_timeout_ms &&
                               std::isfinite(vision.yaw) && std::isfinite(vision.yaw_vel) &&
                               std::isfinite(vision.yaw_acc) && std::isfinite(vision.pitch) &&
-                              std::isfinite(vision.pitch_vel) && std::isfinite(vision.pitch_acc);
+                              std::isfinite(vision.pitch_vel) && std::isfinite(vision.pitch_acc);//HINT：保护
     const float yaw_error =
         target_valid ? std::remainder(vision.yaw - yaw.pos, math::two_pi) : 0.0f;
     const bool tracking =

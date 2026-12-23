@@ -19,11 +19,6 @@ void configure_speed_pid(motor::dji::motor& instance, const robot::cfg::pid_para
     instance.speed_pid.max_iout = config.max_iout;
 }
 
-robot::motor_feedback read_motor(const motor::motor& instance)
-{
-    return {instance.motor_state, instance.fdb};
-}
-
 void apply(motor::dji::motor& instance, const robot::motor_command& command)
 {
     instance.motor_mode = command.mode;
@@ -97,12 +92,17 @@ void chassis_thread_entry(ULONG)
     uint32_t previous_ms = HAL_GetTick();
     for (;;)
     {
+        sensors.read(input);
+        input.received_ms = HAL_GetTick();
         chassis_motors.update_feedback(wheel_lf);
         chassis_motors.update_feedback(wheel_lb);
         chassis_motors.update_feedback(wheel_rb);
         chassis_motors.update_feedback(wheel_rf);
 
-        sensors.read(input);
+        input.chassis.wheel_lf = read_motor(wheel_lf);
+        input.chassis.wheel_lb = read_motor(wheel_lb);
+        input.chassis.wheel_rb = read_motor(wheel_rb);
+        input.chassis.wheel_rf = read_motor(wheel_rf);
         input.now_ms = HAL_GetTick();
         input.dt_s = static_cast<float>(input.now_ms - previous_ms) * 0.001f;
         previous_ms = input.now_ms;
@@ -117,13 +117,12 @@ void chassis_thread_entry(ULONG)
         chassis_motors.update();
         chassis_motors.transmit(HAL_GetTick() * 1000U);
 
-        chassis_sample sample{};
-        sample.received_ms = HAL_GetTick();
-        sample.chassis.wheel_lf = read_motor(wheel_lf);
-        sample.chassis.wheel_lb = read_motor(wheel_lb);
-        sample.chassis.wheel_rb = read_motor(wheel_rb);
-        sample.chassis.wheel_rf = read_motor(wheel_rf);
-        chassis_feedback.publish(sample);
+        // Manager update advances health without consuming another CAN frame.
+        input.chassis.wheel_lf.state = wheel_lf.motor_state;
+        input.chassis.wheel_lb.state = wheel_lb.motor_state;
+        input.chassis.wheel_rb.state = wheel_rb.motor_state;
+        input.chassis.wheel_rf.state = wheel_rf.motor_state;
+        chassis_feedback.publish({input.received_ms, input.chassis});
         chassis_outputs.publish(output);
         tx_thread_sleep(cfg::chassis_thread.period_ticks);
     }
