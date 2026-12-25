@@ -81,8 +81,17 @@ inline constexpr chassis_params chassis{
 
 // Fill measured limits and tuned gains before enabling actuator output.
 inline constexpr remote_params remote{};
-inline constexpr mit_params fold_mit{0.0f, 0.0f}; // kp, kd
-inline constexpr gimbal_params gimbal{fold_mit};
+inline constexpr fold_params fold{
+    {0.0f, 0.0f}, // Fold MIT kp, kd
+    {0.0f, 0.0f}, // Pitch zero hold MIT kp, kd
+    0.0f,         // up, rad
+    0.0f,         // down, rad
+    0.0f,         // pitch_zero, rad
+    0.03f,        // tolerance, rad
+    0.2f,         // speed_tolerance, rad/s
+    0.05f,        // release_tolerance, rad
+};
+inline constexpr gimbal_params gimbal{fold};
 inline constexpr shooter_params shooter{};
 inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::mode::torque, 0.0f,
     yaw_cmd_limit};

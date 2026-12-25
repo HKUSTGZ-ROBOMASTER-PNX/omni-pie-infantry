@@ -33,11 +33,24 @@ referee::read() ─────────────────────�
   单位均为 rad 和 rad/s。两路取自本次输入快照，采样时刻可能不同。PID 使用 `attitude` 闭环。
   故障复位时电机反馈可能已过期，控制器应在恢复有效更新后再使用它生成目标。
 - 所有电机结果均为 `motor_command`，包含模式和命令值，默认 `relax`，不包含上下板协议。
-  Yaw、Pitch 使用 `pid_axis` 输出力矩。Yaw 调参字段为 `debug_yaw.position_pid` 和
+  Yaw 和展开到位后的 Pitch 使用 `pid_axis` 输出力矩。Yaw 调参字段为 `debug_yaw.position_pid` 和
   `debug_yaw.velocity_pid`。
-- Fold 使用 `mit_axis`，增益见 `robot_config.hpp` 的 `fold_mit`。
-  `gimbal_input::fold_target` 提供电机位置（rad）、速度（rad/s）和前馈力矩（N·m）。
-  未给目标或 Fold 离线时保持 `relax`。目前 `fold_requested` 仅传递请求，不生成目标。
+
+### Fold 与 Pitch 联锁
+
+`fold_requested` 表示目标，解锁后默认 UP，置为 `true` 时请求 DOWN。Yaw 在切换期间继续使用
+原有 IMU 闭环。Fold 和 Pitch 回零都使用 MIT 电机坐标，位置单位为 rad，速度单位为 rad/s。
+
+- 请求 DOWN 后，Fold 保持请求时的位置，Pitch 回到 `pitch_zero`，到位后 Fold 才下放到
+  `down`。下放中 Pitch 偏离零位超过 `release_tolerance` 时，Fold 停在当前位置等 Pitch 回零。
+- 请求 UP 后，Fold 运动到 `up`。到位后，Pitch 从当前 IMU 角度恢复控制。到位要求位置误差
+  不超过 `tolerance` 且速度绝对值不超过 `speed_tolerance`，保持时用较宽的 `release_tolerance`。
+- Fold 离线时自身 `relax`。未确认 UP 或请求 DOWN 时，Pitch 保持电机零位，忽略摇杆、鼠标和
+  视觉 Pitch 目标，禁止自瞄开火，手动发射策略不变。失能或控制超时仍按原逻辑停止输出。
+
+在 `robot_config.hpp` 的 `cfg::fold` 中标定 `up`、`down`、`pitch_zero` 和两组 MIT 增益
+（`mit`、`pitch_hold`）。当前角度和增益均为 0，Fold 与 Pitch 保持 `relax`。两端角距须大于
+`release_tolerance`，两组 kp 均须为正。上板前还需设置原有的 Pitch PID、限位与速度参数。
 
 ### PNX Studio 高速采集
 
@@ -58,7 +71,7 @@ Studio 选择与板上程序匹配的 `build/h723_acquisition/embedded_framework
 | 输入 | 行为 |
 |---|---|
 | pause 按下沿 | 解锁/失能；重置摩擦轮、自瞄、Fold 请求 |
-| fn1 按下沿 | 切换 Fold 请求，仅留接口 |
+| fn1 按下沿 | 切换 Fold 的 UP / DOWN 请求 |
 | fn2 按下沿 | 切换摩擦轮 |
 | 拨轮离开中位 | 手动单发一次；回中后才接受下次动作，自瞄时忽略 |
 | trigger（`reading.button`）按下沿 | 切换手动/自瞄 |
@@ -98,7 +111,7 @@ R 换头完成后保持新的 Head，失能不清除已经完成的 Head。
 
 四轮统一按俯视逆时针顺序排列：左前 LF、左后 LB、右后 RB、右前 RF。
 `chassis_params::wheel_dir[0..3]`、轮速解算、反馈和输出结构均采用此顺序；
-当前 CAN2 的反馈 ID 依次为 `0x201/0x202/0x203/0x204`。换头不重排物理轮子。
+当前 FDCAN3 的反馈 ID 依次为 `0x201/0x202/0x203/0x204`。换头不重排物理轮子。
 
 在 `robot/configs/robot_config.hpp` 的 `cfg::chassis` 填写 `yaw_front/yaw_rear`：
 两者都是云台分别对准物理车头/车尾时的 Yaw 电机反馈位置，单位 rad；当前 `0/π` 只是占位。
@@ -121,7 +134,7 @@ TaskInput 独占换头状态，并向两个任务发布同一份命令；云台�
 前到后转 +π，后到前转 -π。目标在换头开始时锁定为「当前连续世界 Yaw ±π」，
 之后不随底盘转动或电机反馈改变，也不对目标或到位误差取模。这样保留原来的观察偏角，
 例如从 20° 转到 200°，而不是对准 Rear 的 180° 标定位置；Front/Rear 零位仍用于底盘跟随。
-换头期间底盘强制 Decoupled、`vx/vy/wz=0`，屏蔽手动/自瞄 Yaw 和拨弹，保留手动 Pitch
+换头期间底盘强制 Decoupled、`vx/vy/wz=0`，屏蔽手动/自瞄 Yaw 和拨弹，保留 UP 时的手动 Pitch
 及摩擦轮转速；鼠标和单发累计量正常消费，结束后不补执行换头期间的操作。
 
 连续世界角误差不超过 `cfg::chassis.turn_tolerance`（默认 0.03 rad），且世界 Yaw 角速度不超过
@@ -198,8 +211,14 @@ R 会清除进入换头前的小陀螺状态；换头期间的新 R 不排队。
 未解锁或数据失效返回 `relax`；视觉失效回到手动目标，不允许自动开火。
 
 `robot/configs/robot_config.hpp` 中未确认的增益、速度、几何限制保持未使能默认值，
-需要实测填写，不能直接上电试转。当前配置为 Shooter FDCAN1、Chassis FDCAN2、Gimbal FDCAN3；
+需要实测填写，不能直接上电试转。当前配置为 Shooter FDCAN1、Gimbal FDCAN2、Chassis FDCAN3；
 底盘轮序为 LF/LB/RB/RF，云台 ID 和控制协议仍须结合实际电机型号确认后才能接线。
+
+MC02 板载灯按物理接口编号闪烁。1 次为 FDCAN1（发射），2 次为 FDCAN2（云台），
+3 次为 FDCAN3（底盘）。红灯表示总线错误，黄灯表示自上次检查以来发送 FIFO 满或
+接收丢帧计数增加，蓝灯表示该组至少一台电机离线。同一路同时出现多种异常时，
+只显示优先级最高的一种，顺序为红、黄、蓝。
+
 电机采集适配、IMU/视觉坐标对齐、电机模式适配、轮速闭环和功率限制、
 实际 CAN 发送仍是后续工作；
 当前没有新增统一 Motor Thread。
@@ -276,7 +295,7 @@ cmake --build --preset h723_mc02
 ```
 
 测试脚本需要已配置的固件编译数据库和本机 g++；可通过 `-Compiler`、`-CompileDatabase` 指定路径。
-覆盖遥控边沿、累计事件、串级 PID/前馈、Pitch 限位、视觉开火许可、热量/卡弹、
+覆盖遥控边沿、累计事件、串级 PID/前馈、Fold 与 Pitch 联锁、Pitch 限位、视觉开火许可、热量/卡弹、
 两条控制链独立失效、遥测坐标/单位转换与毫秒计数回绕。控制超时测试使用独立的 50 ms 参数，
 不改变机器人当前关闭电机快照超时的设置。
 脚本同时运行 `input_test.cpp`：使用真实 Input 循环和 msg 复制，验证源时间戳、遥控映射、
@@ -356,7 +375,7 @@ Chassis Control Thread
       Device
         │
         ▼
-       CAN1
+       CAN3
 ```
 
 这里 `Motor` 是 Device，而不是 `Motor Thread`。
@@ -605,7 +624,7 @@ gimbal_command
                  ▼                         ▼
         Chassis Motor Device      Gimbal Motor Device
                  │                         │
-                CAN1                      CAN2
+                CAN3                      CAN2
 ```
 
 ### 6.1 Chassis Control Thread
@@ -645,7 +664,7 @@ Chassis Motor Command
 Chassis Motor Device
         │
         ▼
-CAN1
+CAN3
 ```
 
 负责：
@@ -778,7 +797,7 @@ CAN
 假设底盘和云台使用独立 CAN：
 
 ```text
-Chassis Control ──> Chassis Motor ──> CAN1
+Chassis Control ──> Chassis Motor ──> CAN3
 
 Gimbal Control ───> Gimbal Motor ───> CAN2
 ```
@@ -1857,7 +1876,7 @@ Control 必须考虑以下情况：
    Chassis Motor        Gimbal Motor
       Device                Device
           │                   │
-         CAN1                CAN2
+         CAN3                CAN2
 
 
           Low Frequency / Optional
@@ -1887,7 +1906,7 @@ Command    Command
 Motor      Motor
 Device     Device
    │         │
-  CAN1      CAN2
+  CAN3      CAN2
 ```
 
 ---

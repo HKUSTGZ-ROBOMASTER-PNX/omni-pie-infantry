@@ -8,8 +8,7 @@ namespace robot
 {
 gimbal_control::gimbal_control(gimbal::axis_control& yaw, gimbal::axis_control& pitch,
     const cfg::control_params& config)
-    : gimbal_(yaw, pitch, config.gimbal), fold_(config.gimbal.fold_mit),
-      shooter_(config.shooter), config_(config)
+    : gimbal_(yaw, pitch, config.gimbal), shooter_(config.shooter), config_(config)
 {
 }
 
@@ -66,12 +65,6 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
     // Shooter sees this cycle's aim result, never a cached result from the previous tick.
     gimbal_output output{};
     output.gimbal = gimbal.command;
-    if (input.fold_target && input.gimbal.fold.state == motor::state::online)
-    {
-        const auto& motor = input.gimbal.fold.fdb;
-        output.gimbal.fold = fold_.update(
-            *input.fold_target, {{}, {motor.position, motor.velocity}}, input.dt_s);
-    }
     output.aim = gimbal.state;
     output.shooter = shooter_.update(fire, input.shooter, gimbal.state, input.dt_s);
     output.fold_requested = command.fold_requested;

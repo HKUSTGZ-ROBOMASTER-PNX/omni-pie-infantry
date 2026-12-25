@@ -86,8 +86,58 @@ bool valid(const motor_command& command)
 } // namespace
 
 controller::controller(axis_control& yaw, axis_control& pitch, const cfg::gimbal_params& config)
-    : config_(config), yaw_(yaw), pitch_(pitch)
+    : config_(config), yaw_(yaw), pitch_(pitch), fold_(config.fold.mit),
+      pitch_hold_(config.fold.pitch_hold)
 {
+    // Zero placeholders cannot distinguish UP from DOWN or hold either motor.
+    const auto& fold = config.fold;
+    const float travel = std::abs(std::remainder(fold.up - fold.down, math::two_pi));
+    fold_configured_ = fold.mit.kp > 0.0f && fold.pitch_hold.kp > 0.0f &&
+                       fold.tolerance >= 0.0f && fold.speed_tolerance >= 0.0f &&
+                       fold.release_tolerance >= fold.tolerance && travel > fold.release_tolerance;//HINT：保护，要么放到static_assert
+}
+
+motor_command controller::update_fold(bool requested, const feedback& motors, float dt_s)
+{
+    const auto& fold = motors.fold;
+    if (fold.state != motor::state::online || !std::isfinite(fold.fdb.position) ||
+        !std::isfinite(fold.fdb.velocity))//HINT: 保护
+    {
+        return {};
+    }
+
+    const auto& cfg = config_.fold;
+    // Both DM encoders wrap at +/-pi. Widen the position window after settling.
+    const auto settled = [&cfg](const motor_feedback& motor, float target, bool holding)
+    {
+        const float error = std::abs(std::remainder(motor.fdb.position - target, math::two_pi));
+        const float tolerance = holding ? cfg.release_tolerance : cfg.tolerance;
+        return error <= tolerance && std::abs(motor.fdb.velocity) <= cfg.speed_tolerance;
+    };
+
+    float target = cfg.up;
+    if (!requested)
+    {
+        const bool up = settled(fold, cfg.up, phase_ == fold_phase::up);
+        phase_ = up ? fold_phase::up : fold_phase::locked;
+    }
+    else if (settled(motors.pitch, cfg.pitch_zero, phase_ == fold_phase::lowering))
+    {
+        phase_ = fold_phase::lowering;
+        target = cfg.down;
+    }
+    else
+    {
+        // Latch once so the hold target cannot drift while Pitch returns to motor zero.
+        if (phase_ != fold_phase::centering)
+        {
+            fold_wait_pos_ = fold.fdb.position;
+            phase_ = fold_phase::centering;
+        }
+        target = fold_wait_pos_;
+    }
+
+    return fold_.update({target}, axis_sample({}, fold), dt_s);
 }
 
 result controller::update(const command& command, const imu::attitude::state& attitude,
@@ -125,9 +175,12 @@ result controller::update(const command& command, const imu::attitude::state& at
     const bool tracking =
         target_valid && std::isfinite(yaw_error) && std::abs(yaw_error) <= config_.acquire_angle;
     const auto next_mode = tracking ? mode::autoaim : mode::manual;
-    if (next_mode != mode_)
+    const bool mode_changed = next_mode != mode_;
+    if (mode_changed)
     {
-        reset(attitude, feedback);
+        // Acquiring or losing vision must not restart the mechanical interlock.
+        yaw_ref_ = {yaw.pos};
+        yaw_.reset(axis_sample(yaw, feedback.yaw));
         mode_ = next_mode;
     }
 
@@ -135,42 +188,76 @@ result controller::update(const command& command, const imu::attitude::state& at
     {
         // Lift wrapped vision yaw onto the continuous IMU yaw branch.
         yaw_ref_ = {yaw.pos + yaw_error, vision.yaw_vel, vision.yaw_acc};
-        pitch_ref_ = {vision.pitch, vision.pitch_vel, vision.pitch_acc};
+    }
+    else if (command.mode == mode::turn)
+    {
+        // A persistent target survives skipped snapshots; never add pi on each read.
+        // Turn shares manual reference state so completion keeps this world yaw target.
+        yaw_ref_ = {command.yaw_target, 0.0f, 0.0f};
     }
     else
     {
-        if (command.mode == mode::turn)
-        {
-            // A persistent target survives skipped snapshots; never add pi on each read.
-            // Turn shares manual reference state so completion keeps this world yaw target.
-            yaw_ref_ = {command.yaw_target, 0.0f, 0.0f};
-        }
-        else
-        {
-            yaw_ref_.vel =
-                std::clamp(command.yaw_rate, -config_.yaw_rate_limit, config_.yaw_rate_limit);
-            yaw_ref_.pos += yaw_ref_.vel * dt_s + command.yaw_delta;
-            yaw_ref_.acc = 0.0f;
-        }
-        pitch_ref_.vel =
-            std::clamp(command.pitch_rate, -config_.pitch_rate_limit, config_.pitch_rate_limit);
-        pitch_ref_.pos += pitch_ref_.vel * dt_s + command.pitch_delta;
-        pitch_ref_.acc = 0.0f;
+        yaw_ref_.vel =
+            std::clamp(command.yaw_rate, -config_.yaw_rate_limit, config_.yaw_rate_limit);
+        yaw_ref_.pos += yaw_ref_.vel * dt_s + command.yaw_delta;
+        yaw_ref_.acc = 0.0f;
     }
-    limit(pitch_ref_, config_.pitch_min, config_.pitch_max);
 
     result output{};
     output.command.yaw = yaw_.update(yaw_ref_, axis_sample(yaw, feedback.yaw), dt_s);
-    output.command.pitch = pitch_.update(pitch_ref_, axis_sample(pitch, feedback.pitch), dt_s);
-    // A failed axis invalidates this cycle's aim status and both axis outputs.
-    if (!valid(output.command.yaw) || !valid(output.command.pitch))
+    if (!valid(output.command.yaw))
     {
         reset(attitude, feedback);
         return {};
     }
 
-    const bool reachable =
-        tracking && vision.pitch >= config_.pitch_min && vision.pitch <= config_.pitch_max;
+    if (!fold_configured_)
+    {
+        return output;
+    }
+
+    const bool was_up = phase_ == fold_phase::up;
+    output.command.fold = update_fold(command.fold_requested, feedback, dt_s);
+    if (output.command.fold.mode == motor::mode::relax)
+    {
+        phase_ = fold_phase::locked;
+    }
+
+    const auto sample = axis_sample(pitch, feedback.pitch);
+    if (phase_ == fold_phase::up)
+    {
+        if (!was_up || mode_changed)
+        {
+            pitch_ref_ = {pitch.pos};
+            pitch_.reset(sample);
+        }
+        if (tracking)
+        {
+            pitch_ref_ = {vision.pitch, vision.pitch_vel, vision.pitch_acc};
+        }
+        else
+        {
+            pitch_ref_.vel =
+                std::clamp(command.pitch_rate, -config_.pitch_rate_limit, config_.pitch_rate_limit);
+            pitch_ref_.pos += pitch_ref_.vel * dt_s + command.pitch_delta;
+            pitch_ref_.acc = 0.0f;
+        }
+        limit(pitch_ref_, config_.pitch_min, config_.pitch_max);
+        output.command.pitch = pitch_.update(pitch_ref_, sample, dt_s);
+    }
+    else
+    {
+        output.command.pitch = pitch_hold_.update({config_.fold.pitch_zero}, sample, dt_s);
+    }
+
+    if (!valid(output.command.pitch))
+    {
+        reset(attitude, feedback);
+        return {};
+    }
+
+    const bool reachable = phase_ == fold_phase::up && tracking &&
+                           vision.pitch >= config_.pitch_min && vision.pitch <= config_.pitch_max;
     output.state.ready = true;
     output.state.aimed = reachable && std::abs(yaw_error) <= config_.aim_tolerance &&
                          std::abs(vision.pitch - pitch.pos) <= config_.aim_tolerance;
@@ -193,6 +280,7 @@ void controller::reset(const imu::attitude::state& attitude, const feedback& mot
     yaw_.reset(axis_sample(yaw, motors.yaw));
     pitch_.reset(axis_sample(pitch, motors.pitch));
     mode_ = mode::off;
+    phase_ = fold_phase::locked;
 }
 } // namespace gimbal
 } // namespace robot

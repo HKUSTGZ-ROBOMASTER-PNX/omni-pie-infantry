@@ -9,7 +9,6 @@
 
 #include <cstdint>
 #include <limits>
-#include <optional>
 
 namespace robot
 {
@@ -84,7 +83,7 @@ namespace robot
             // Per-frame displacements, rad; the producer must not replay cached mouse input.
             float yaw_delta = 0.0f;
             float pitch_delta = 0.0f;
-            bool fold_requested = false; // fn1 toggles the request; actuation is not implemented.
+            bool fold_requested = false; // true requests DOWN, false requests UP
             bool aim_rune = false; // F toggle request; rune aiming is not implemented yet.
             float yaw_target = 0.0f; // continuous world yaw, rad; used in turn mode
         };
@@ -150,26 +149,6 @@ namespace robot
             virtual void reset(const axis_feedback& feedback) = 0;
         };
 
-        class controller
-        {
-        public:
-            // Non-owning references; each axis controller must outlive this controller.
-            controller(axis_control& yaw, axis_control& pitch, const cfg::gimbal_params& config);
-
-            // Caller supplies finite positive dt_s; this module owns IMU/vision freshness.
-            result update(const command& command, const imu::attitude::state& attitude,
-                const vision::target& vision, const feedback& feedback, uint32_t now_ms, float dt_s);
-            void reset(const imu::attitude::state& attitude, const feedback& motors);
-
-        private:
-            cfg::gimbal_params config_;
-            axis_control& yaw_;
-            axis_control& pitch_;
-            axis_ref yaw_ref_{};
-            axis_ref pitch_ref_{};
-            gimbal::mode mode_ = gimbal::mode::off;
-        };
-
         // MIT references are already in motor coordinates.
         class mit_axis final : public axis_control
         {
@@ -186,6 +165,41 @@ namespace robot
 
         private:
             cfg::mit_params params_;
+        };
+
+        class controller
+        {
+        public:
+            // Non-owning references; each axis controller must outlive this controller.
+            controller(axis_control& yaw, axis_control& pitch, const cfg::gimbal_params& config);
+
+            // Caller supplies finite positive dt_s; this module owns IMU/vision freshness.
+            result update(const command& command, const imu::attitude::state& attitude,
+                const vision::target& vision, const feedback& feedback, uint32_t now_ms, float dt_s);
+            void reset(const imu::attitude::state& attitude, const feedback& motors);
+
+        private:
+            enum class fold_phase : uint8_t
+            {
+                locked, // UP unconfirmed
+                up,
+                centering,
+                lowering,
+            };
+
+            motor_command update_fold(bool requested, const feedback& motors, float dt_s);
+
+            cfg::gimbal_params config_;
+            axis_control& yaw_;
+            axis_control& pitch_;
+            mit_axis fold_;
+            mit_axis pitch_hold_;
+            bool fold_configured_;
+            fold_phase phase_ = fold_phase::locked;
+            float fold_wait_pos_ = 0.0f;
+            axis_ref yaw_ref_{};
+            axis_ref pitch_ref_{};
+            gimbal::mode mode_ = gimbal::mode::off;
         };
 
         class pid_axis final : public axis_control
@@ -416,7 +430,6 @@ namespace robot
         vision::feedback vision_feedback{};
         gimbal::feedback gimbal{};
         shooter::feedback shooter{};
-        std::optional<gimbal::axis_ref> fold_target{};
     };
 
     struct gimbal_output
@@ -449,7 +462,6 @@ namespace robot
 
     private:
         gimbal::controller gimbal_;
-        gimbal::mit_axis fold_;
         shooter::controller shooter_;
         cfg::control_params config_;
         uint32_t session_ = 0;

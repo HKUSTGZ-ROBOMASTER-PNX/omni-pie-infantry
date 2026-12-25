@@ -73,9 +73,21 @@ struct mit_params
     float kd = 0.0f;
 };
 
+struct fold_params
+{
+    mit_params mit{};
+    mit_params pitch_hold{};
+    float up = 0.0f;                // Fold motor angle, rad
+    float down = 0.0f;              // rad
+    float pitch_zero = 0.0f;        // Pitch motor angle, rad
+    float tolerance = 0.0f;         // rad
+    float speed_tolerance = 0.0f;   // rad/s
+    float release_tolerance = 0.0f; // rad, wider than the arrival window
+};
+
 struct gimbal_params
 {
-    mit_params fold_mit{};
+    fold_params fold{};
     uint32_t attitude_timeout_ms = 30;
     uint32_t vision_timeout_ms = 100;
     float yaw_rate_limit = 0.0f; // rad/s; positive limits are required to enable control
