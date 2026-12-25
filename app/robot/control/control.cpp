@@ -1,4 +1,5 @@
 #include "control.hpp"
+#include "configs/robot_config.hpp"
 #include "constants.hpp"
 
 #include <algorithm>
@@ -8,7 +9,7 @@ namespace robot
 {
 gimbal_control::gimbal_control(gimbal::axis_control& yaw, gimbal::axis_control& pitch,
     const cfg::control_params& config)
-    : gimbal_(yaw, pitch, config.gimbal), fold_(config.gimbal.fold_mit),
+    : gimbal_(yaw, pitch, config.gimbal), fold_(config.gimbal.fold_mit), pitch_hold_(cfg::pitch_hold_mit),
       shooter_(config.shooter), config_(config)
 {
 }
@@ -60,17 +61,130 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
         fire.reverse = false;
     }
 
+    const bool fold_online = input.gimbal.fold.state == motor::state::online &&
+                             std::isfinite(input.gimbal.fold.fdb.position) &&
+                             std::isfinite(input.gimbal.fold.fdb.velocity);
+    const bool pitch_online = input.gimbal.pitch.state == motor::state::online &&
+                              std::isfinite(input.gimbal.pitch.fdb.position);
+    if (!fold_online)
+    {
+        fold_sample_valid_ = false;
+        fold_moving_ = false;
+    }
+    else
+    {
+        const float measured = input.gimbal.fold.fdb.position;
+        if (!fold_sample_valid_)
+        {
+            // The closed zero is the only safe origin after disarm or feedback loss.
+            fold_position_ = measured;
+            fold_previous_ = measured;
+            fold_reference_ = measured;
+            fold_sample_valid_ = true;
+            fold_open_ = false;
+        }
+        else
+        {
+            fold_position_ += std::remainder(measured - fold_previous_, math::two_pi);
+            fold_previous_ = measured;
+        }
+    }
+
+    const bool want_open = command.fold_requested;
+    // Measured direction: increasing motor position decreases IMU roll.
+    const bool level_ready = input.attitude.online &&
+        input.attitude.stage == imu::attitude::phase::running &&
+        input.now_ms - input.attitude.received_ms <= config_.gimbal.attitude_timeout_ms &&
+        std::isfinite(input.attitude.roll);
+    // Advance Fold only while Pitch tracks the level compensation target.
+    if (fold_online && pitch_online && level_ready && (want_open != fold_open_ || fold_moving_))
+    {
+        fold_moving_ = true;
+        const float target = want_open ? cfg::fold_open_position : cfg::fold_closed_position;
+        const float step = cfg::fold_max_speed * input.dt_s;
+        fold_reference_ += std::clamp(target - fold_reference_, -step, step);
+        if (std::abs(fold_position_ - target) <= cfg::fold_tolerance &&
+            std::abs(input.gimbal.fold.fdb.velocity) <= cfg::fold_max_speed)
+        {
+            fold_reference_ = target;
+            fold_open_ = want_open;
+            fold_moving_ = false;
+        }
+    }
+
     const auto gimbal = gimbal_.update(command, input.attitude, input.vision, input.gimbal,
         input.now_ms, input.dt_s);
 
-    // Shooter sees this cycle's aim result, never a cached result from the previous tick.
     gimbal_output output{};
     output.gimbal = gimbal.command;
-    if (input.fold_target && input.gimbal.fold.state == motor::state::online)
+    const bool pitch_released = cfg::pitch_manual_control_enabled &&
+                                fold_online && pitch_online && fold_open_ &&
+                                !fold_moving_ && want_open;
+    // Seed the manual attitude target from the measured pose on every handover.
+    if (pitch_released && level_ready)
     {
-        const auto& motor = input.gimbal.fold.fdb;
+        if (!pitch_manual_active_)
+        {
+            pitch_manual_roll_target_ = std::clamp(input.attitude.roll,
+                cfg::pitch_manual_roll_min, cfg::pitch_manual_roll_max);
+        }
+        pitch_manual_roll_target_ = std::clamp(
+            pitch_manual_roll_target_ + std::clamp(command.pitch_rate, -cfg::remote.pitch_rate, cfg::remote.pitch_rate) * input.dt_s,
+            cfg::pitch_manual_roll_min, cfg::pitch_manual_roll_max);
+        pitch_manual_active_ = true;
+    }
+    else
+    {
+        pitch_manual_active_ = false;
+    }
+    output.gimbal.pitch = {};
+    if (pitch_online)
+    {
+        const float measured = input.gimbal.pitch.fdb.position;
+        if (!pitch_level_active_)
+        {
+            pitch_level_reference_ = measured;
+            pitch_level_active_ = true;
+        }
+        if (level_ready)
+        {
+            const float target = pitch_released ? pitch_manual_roll_target_ : cfg::pitch_level_roll;
+            const float max_speed = pitch_released ? cfg::remote.pitch_rate : cfg::pitch_level_max_speed;
+            const float speed = std::clamp(cfg::pitch_level_kp * (input.attitude.roll - target),
+                -max_speed, max_speed);
+            float reference = std::clamp(pitch_level_reference_ + speed * input.dt_s,
+                measured - cfg::pitch_level_max_lead, measured + cfg::pitch_level_max_lead);
+            const float minimum = pitch_released ? cfg::pitch_manual_motor_min :
+                std::min(cfg::pitch_manual_motor_min, cfg::pitch_level_position);
+            const float maximum = pitch_released ? cfg::pitch_manual_motor_max :
+                std::max(cfg::pitch_manual_motor_max, cfg::pitch_closed_level_position);
+            // At a measured stop, freeze the target instead of commanding a jump inward.
+            if ((reference < minimum && reference < measured) ||
+                (reference > maximum && reference > measured))
+            {
+                reference = measured;
+            }
+            pitch_level_reference_ = reference;
+        }
+        // Keep the same MIT inner controller across fold/manual transitions.
+        output.gimbal.pitch = pitch_hold_.update(
+            {pitch_level_reference_, 0.0f, 0.0f}, {}, input.dt_s);
+    }
+    else
+    {
+        pitch_level_active_ = false;
+        pitch_manual_active_ = false;
+    }
+    if (fold_online && pitch_online)
+    {
         output.gimbal.fold = fold_.update(
-            *input.fold_target, {{}, {motor.position, motor.velocity}}, input.dt_s);
+            {fold_reference_, 0.0f, 0.0f},
+            {{}, {fold_position_, input.gimbal.fold.fdb.velocity}}, input.dt_s);
+    }
+    if (input.fold_target && fold_online)
+    {
+        output.gimbal.fold = fold_.update(*input.fold_target,
+            {{}, {input.gimbal.fold.fdb.position, input.gimbal.fold.fdb.velocity}}, input.dt_s);
     }
     output.aim = gimbal.state;
     output.shooter = shooter_.update(fire, input.shooter, gimbal.state, input.dt_s);
@@ -87,6 +201,10 @@ void gimbal_control::reset(const gimbal_input& input)
     mouse_yaw_ = input.remote.mouse_yaw;
     mouse_pitch_ = input.remote.mouse_pitch;
     active_ = false;
+    fold_sample_valid_ = false;
+    fold_moving_ = false;
+    pitch_level_active_ = false;
+    pitch_manual_active_ = false;
 }
 
 chassis_control::chassis_control(const cfg::control_params& config)

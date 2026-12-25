@@ -30,7 +30,7 @@ inline constexpr std::uint16_t yaw_feedback_id = 0x11;
 inline constexpr std::uint16_t pitch_feedback_id = 0x12;
 inline constexpr std::uint16_t fold_feedback_id = 0x13;
 
-inline constexpr float dm_position_limit = 2.0f * math::two_pi;
+inline constexpr float dm_position_limit = math::two_pi;
 inline constexpr float dm_velocity_limit = 15.0f;
 inline constexpr float dm_torque_limit = 10.0f;
 inline constexpr std::uint32_t fold_tx_period_us = 4000;//us, 250 Hz, for fold motor
@@ -80,12 +80,35 @@ inline constexpr chassis_params chassis{
 };
 
 // Fill measured limits and tuned gains before enabling actuator output.
-inline constexpr remote_params remote{};
-inline constexpr mit_params fold_mit{0.0f, 0.0f}; // kp, kd
+inline constexpr remote_params remote = [] {
+    remote_params value{};
+    value.pitch_rate = 2.0f; // right stick Y, maximum commanded attitude rate, rad/s
+    return value;
+}();
+inline constexpr float pitch_manual_roll_min = -0.4657744f;
+inline constexpr float pitch_manual_roll_max = 0.7651519f;
+inline constexpr float pitch_manual_motor_min = -0.7809043f;
+inline constexpr float pitch_manual_motor_max = 0.4428477f;
+// Fold travels from its calibrated zero toward negative position feedback.
+inline constexpr float fold_open_position = -1.977f; // rad, measured at the unfolded stop after zeroing
+inline constexpr float fold_closed_position = 0.0f;
+inline constexpr float pitch_level_position = 0.0f; // level at full extension
+inline constexpr float pitch_closed_level_position = 0.97304f; // measured level pose when folded
+inline constexpr float pitch_level_roll = 0.008f; // rad, measured horizontal attitude
+inline constexpr float pitch_level_kp = 6.0f; // roll error to motor reference speed, 1/s
+inline constexpr float pitch_level_max_speed = 1.0f; // rad/s
+inline constexpr float pitch_level_max_lead = 0.05f; // rad, maximum reference tracking error
+inline constexpr float fold_max_speed = 1.0f; // rad/s, initial commissioning limit
+inline constexpr float fold_tolerance = 0.05f;
+inline constexpr float pitch_level_tolerance = 0.05f;
+inline constexpr mit_params fold_mit{20.0f, 0.5f}; // initial MIT gains, tune on hardware
+inline constexpr mit_params pitch_hold_mit{80.0f, 0.5f};
 inline constexpr gimbal_params gimbal{fold_mit};
 inline constexpr shooter_params shooter{};
 inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::mode::torque, 0.0f,
     yaw_cmd_limit};
+// Enable handover only after the manual Pitch controller is configured and validated.
+inline constexpr bool pitch_manual_control_enabled = true;
 inline constexpr axis_params pitch_axis{{}, {}, {}, motor::mode::torque};
 
 inline constexpr control_params control{remote, gimbal, shooter, chassis, 0.02f};

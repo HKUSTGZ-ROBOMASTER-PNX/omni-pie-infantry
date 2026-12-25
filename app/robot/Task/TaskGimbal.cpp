@@ -25,7 +25,9 @@ constexpr motor::dm::config_t dm_config{robot::cfg::dm_position_limit,
     robot::cfg::dm_velocity_limit, robot::cfg::dm_torque_limit, 1.0f, true};
 motor::dm::dm4310 yaw_motor{dm_config, motor::dm::firmware_mode::mit};
 motor::dm::dm4310 pitch_motor{dm_config, motor::dm::firmware_mode::mit};
-motor::dm::dm4310 fold_motor{dm_config, motor::dm::firmware_mode::mit};
+constexpr motor::dm::config_t fold_config{robot::cfg::dm_position_limit,
+    robot::cfg::dm_velocity_limit, robot::cfg::dm_torque_limit, 1.0f, false};
+motor::dm::dm4310 fold_motor{fold_config, motor::dm::firmware_mode::mit};
 motor::dm::manager gimbal_motors;
 bool yaw_enabled = false;
 bool pitch_enabled = false;

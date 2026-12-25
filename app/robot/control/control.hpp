@@ -84,7 +84,7 @@ namespace robot
             // Per-frame displacements, rad; the producer must not replay cached mouse input.
             float yaw_delta = 0.0f;
             float pitch_delta = 0.0f;
-            bool fold_requested = false; // fn1 toggles the request; actuation is not implemented.
+            bool fold_requested = false; // fn1 toggles fold/expand request.
             bool aim_rune = false; // F toggle request; rune aiming is not implemented yet.
             float yaw_target = 0.0f; // continuous world yaw, rad; used in turn mode
         };
@@ -450,6 +450,7 @@ namespace robot
     private:
         gimbal::controller gimbal_;
         gimbal::mit_axis fold_;
+        gimbal::mit_axis pitch_hold_;
         shooter::controller shooter_;
         cfg::control_params config_;
         uint32_t session_ = 0;
@@ -457,6 +458,16 @@ namespace robot
         float mouse_yaw_ = 0.0f;
         float mouse_pitch_ = 0.0f;
         bool active_ = false;
+        bool fold_sample_valid_ = false;
+        bool fold_open_ = false;
+        bool fold_moving_ = false;
+        float fold_previous_ = 0.0f;
+        float fold_position_ = 0.0f;
+        float fold_reference_ = 0.0f;
+        float pitch_level_reference_ = 0.0f;
+        bool pitch_level_active_ = false;
+        bool pitch_manual_active_ = false;
+        float pitch_manual_roll_target_ = 0.0f;
     };
 
     class chassis_control

@@ -167,7 +167,7 @@ command controller::update(const input& input, float dt_s)
     output.gimbal.yaw_rate =
         std::abs(value.right_x) > config_.deadband ? -value.right_x * config_.yaw_rate : 0.0f;
     output.gimbal.pitch_rate =
-        std::abs(value.right_y) > config_.deadband ? -value.right_y * config_.pitch_rate : 0.0f;
+        std::abs(value.right_y) > config_.deadband ? value.right_y * config_.pitch_rate : 0.0f;
     output.gimbal.fold_requested = fold_requested_;
 #if KEYBOARD_CONTROL
     output.gimbal.aim_rune = aim_rune_;
