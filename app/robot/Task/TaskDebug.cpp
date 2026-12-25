@@ -8,6 +8,22 @@
 
 namespace
 {
+// Blink count follows the physical connector, even when motor groups change buses.
+constexpr bsp::can::handle buses[]{
+    bsp::can::handle::fdcan1, bsp::can::handle::fdcan2, bsp::can::handle::fdcan3};
+
+constexpr uint8_t bus_mask(bsp::can::handle instance)
+{
+    for (uint8_t bus = 0; bus < 3; ++bus)
+    {
+        if (buses[bus] == instance)
+        {
+            return 1U << bus;
+        }
+    }
+    return 0;
+}
+
 bool offline(const robot::motor_feedback& motor)
 {
     return motor.state == motor::state::offline;
@@ -15,30 +31,19 @@ bool offline(const robot::motor_feedback& motor)
 
 uint8_t bus_off_mask()
 {
-    using namespace robot;
-
     uint8_t mask = 0;
-    if (bsp::can::current_status(cfg::shooter_can.instance) == pnxtypes::status::error)
+    for (uint8_t bus = 0; bus < 3; ++bus)
     {
-        mask |= 1U << 0;
-    }
-    if (bsp::can::current_status(cfg::chassis_can.instance) == pnxtypes::status::error)
-    {
-        mask |= 1U << 1;
-    }
-    if (bsp::can::current_status(cfg::gimbal_can.instance) == pnxtypes::status::error)
-    {
-        mask |= 1U << 2;
+        if (bsp::can::current_status(buses[bus]) == pnxtypes::status::error)
+        {
+            mask |= 1U << bus;
+        }
     }
     return mask;
 }
 
 uint8_t fifo_error_mask(bsp::can::fifo_counters (&previous)[3])
 {
-    using namespace robot;
-
-    constexpr bsp::can::handle buses[]{
-        cfg::shooter_can.instance, cfg::chassis_can.instance, cfg::gimbal_can.instance};
     uint8_t mask = 0;
     for (uint8_t bus = 0; bus < 3; ++bus)
     {
@@ -63,17 +68,17 @@ uint8_t device_timeout_mask(
     uint8_t mask = 0;
     if (offline(gimbal.fric_left) || offline(gimbal.fric_right) || offline(gimbal.trigger))
     {
-        mask |= 1U << 0;
+        mask |= bus_mask(robot::cfg::shooter_can.instance);
     }
     if (offline(chassis.chassis.wheel_lf) || offline(chassis.chassis.wheel_lb) ||
         offline(chassis.chassis.wheel_rb) || offline(chassis.chassis.wheel_rf))
     {
-        mask |= 1U << 1;
+        mask |= bus_mask(robot::cfg::chassis_can.instance);
     }
     if (offline(gimbal.gimbal.yaw) || offline(gimbal.gimbal.pitch) ||
         offline(gimbal.gimbal.fold))
     {
-        mask |= 1U << 2;
+        mask |= bus_mask(robot::cfg::gimbal_can.instance);
     }
     return mask;
 }
