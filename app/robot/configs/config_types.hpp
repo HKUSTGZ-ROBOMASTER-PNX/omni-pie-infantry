@@ -86,8 +86,8 @@ struct fold_params
     fold_tuning tuning{};
     float up = 0.0f;                // Fold motor angle, rad
     float down = 0.0f;              // rad
-    float pitch_zero = 0.0f;        // Pitch encoder target during Fold travel, rad
-    float pitch_down = 0.0f;        // Pitch encoder hold after Fold settles DOWN, rad
+    float pitch_zero = 0.0f;        // Pitch encoder angle at the UP end of travel, rad
+    float pitch_down = 0.0f;        // Pitch encoder angle at DOWN, rad
     float tolerance = 0.0f;         // rad
     float speed_tolerance = 0.0f;   // rad/s
     float release_tolerance = 0.0f; // rad, wider than the arrival window

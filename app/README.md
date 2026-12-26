@@ -44,12 +44,13 @@ referee::read() ─────────────────────�
 若解锁时机构处在收起位置，会自动展开。切换期间 Yaw 继续使用原有 IMU 闭环。
 Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速度单位为 rad/s。
 
-- 两轴在同一控制周期开始运动，各自按设定速度推进位置目标。Fold 走向请求的端点，中途反向时
-  从当前实测位置重新起步。两个方向都调用 `gimbal.cpp` 的 `pitch_during_fold()`，当前返回
-  `pitch_zero = 0`。后续可在此处按 Fold 编码器实测角度插值。当前没有连杆补偿。
+- Fold 按斜坡走向请求的端点，中途反向时从当前实测位置重新起步。展开和收起共用
+  `pitch_during_fold()`，按 Fold 编码器的实际行程比例，在 `pitch_zero = 0` 和
+  `pitch_down = 0.97304` 之间线性插值。行程过半时 Pitch 目标为 0.48652 rad。
+  `pitch_speed` 限制 Pitch 指令的变化速度，实际跟随可能滞后。连杆的非线性尚未标定。
 - 到位要求位置误差不超过 `tolerance` 且速度绝对值不超过 `speed_tolerance`。到位后按较宽的
   `release_tolerance` 判断是否离开端点。UP 到位后，Pitch 从当前 IMU 角度接管双环 PID。
-  DOWN 到位后，Pitch 按斜坡移动到 `pitch_down = 0.97304`，用编码器保持该位置。
+  DOWN 到位后，Pitch 继续按斜坡跟踪并保持 `pitch_down`。
 - UP 机械软限位使用 `pitch_motor_min/max`。每周期将两端剩余行程按
   `roll + pitch_direction * (编码器端点 - 当前编码器位置)` 换算到姿态目标坐标。
   该换算假设直连、传动比 1:1。摇杆、鼠标、视觉和预测前馈共用这对边界。
@@ -65,7 +66,7 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
    V_MAX = 15，T_MAX = 10。量程或电机零位不同需重新读数。确认 Pitch 编码器增大时 roll 减小，
    Fold 和 Pitch 全行程都在同一圈内。按实车复核 Fold 两端、Pitch 展开限位和收起净空。
    当前 Fold UP/DOWN 参考值为 -1.977/0，Pitch 展开软限位从两端各内收 0.03。
-   两轴同时起动，需在实车验证整个运动轨迹的机械净空。DOWN 不按坡度调整保持值。
+   需在实车验证整个运动轨迹的机械净空。DOWN 不按坡度调整保持值。
 2. `DEBUG_TUNE=1` 时，Gimbal 线程在每个周期末读取 `robot::debug` 下的调参变量，下周期生效。
    `debug_fold.mit` 和 `debug_fold.pitch_hold` 分别调 Fold 和 Pitch 保持的 MIT 增益。
    初值分别为 (20, 0.5)、(50, 0.5)。主线已修复 Kd 编码量程，实车需复核阻尼。

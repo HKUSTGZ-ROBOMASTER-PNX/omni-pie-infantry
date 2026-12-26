@@ -80,10 +80,12 @@ float ramp(float reference, float target, float step)
     return reference + std::clamp(target - reference, -step, step);
 }
 
-float pitch_during_fold(const cfg::fold_params& fold, [[maybe_unused]] float fold_position)
+float pitch_during_fold(const cfg::fold_params& fold, float fold_position)
 {
-    // 后续按实测 Fold 编码器角度插值 Pitch 目标，两轴单位均为 rad。
-    return fold.pitch_zero;
+    // HINT: Fold 编码器越过端点时，Pitch 目标不再向外延伸。
+    const float progress =
+        std::clamp((fold_position - fold.up) / (fold.down - fold.up), 0.0f, 1.0f);
+    return fold.pitch_zero + progress * (fold.pitch_down - fold.pitch_zero);
 }
 
 bool valid(const motor_command& command)

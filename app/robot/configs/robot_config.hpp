@@ -100,7 +100,7 @@ inline constexpr fold_params fold{
     -1.977f,  // up, rad
     0.0f,     // down, rad
     0.0f,     // pitch_zero, rad
-    0.97304f, // pitch_down, rad, only with Fold confirmed DOWN
+    0.97304f, // pitch_down, rad
     0.03f,    // tolerance, rad
     0.2f,     // speed_tolerance, rad/s
     0.05f,    // release_tolerance, rad
