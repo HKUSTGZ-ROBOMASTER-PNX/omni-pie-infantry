@@ -15,6 +15,13 @@ static_assert(acquisition::channel_count == 2U, "Gimbal acquisition records two 
 #endif
 
 
+// The task owns these original working objects; fixed storage permits live symbol access.
+namespace robot::gimbal_task
+{
+gimbal_input input{};
+gimbal_output output{};
+}
+
 namespace
 {
 motor::dji::m3508 fric_left{motor::dji::m3508::gear_ratio::direct_drive};
@@ -148,7 +155,8 @@ void gimbal_thread_entry(ULONG)
     acquisition::init();
 #endif
 
-    gimbal_input input{};
+    auto& input = robot::gimbal_task::input;
+    auto& output = robot::gimbal_task::output;
     uint32_t previous_ms = HAL_GetTick();
     for (;;)
     {
@@ -175,7 +183,7 @@ void gimbal_thread_entry(ULONG)
         input.dt_s = static_cast<float>(input.now_ms - previous_ms) * 0.001f;
         previous_ms = input.now_ms;
 
-        auto output = control.update(input);//turret
+        output = control.update(input);//turret
         select_motor_test(output);
         apply(fric_left, output.shooter.fric_left);
         apply(fric_right, output.shooter.fric_right);

@@ -205,6 +205,13 @@ namespace robot
             motor_command update(
                 const axis_ref& ref, const axis_feedback& feedback, float dt_s) override;
             void reset(const axis_feedback& feedback) override;
+            void seed_torque(float torque);
+            float target_velocity() const noexcept { return vel_.ref; }
+            void set_max_velocity(float speed)
+            {
+                config_.max_speed = speed;
+                pos_.max_out = speed;
+            }
             void set_pid_params(
                 const cfg::pid_params& position, const cfg::pid_params& velocity) noexcept;
 
@@ -434,6 +441,10 @@ namespace robot
         shooter::output shooter{};
         gimbal::status aim{};
         bool fold_requested = false;
+        float pitch_target_roll = 0.0f; // selected attitude reference, rad
+        bool pitch_pid_active = false; // speed samples are valid only in this mode
+        float pitch_target_velocity = 0.0f; // limited speed-loop reference, rad/s
+        float pitch_actual_velocity = 0.0f; // IMU Euler roll rate used by the PID, rad/s
     };
 
     struct chassis_input
@@ -460,6 +471,9 @@ namespace robot
         gimbal::controller gimbal_;
         gimbal::mit_axis fold_;
         gimbal::mit_axis pitch_hold_;
+        gimbal::pid_axis pitch_manual_pid_;
+        bool pitch_pid_active_ = false;
+        float pitch_manual_max_velocity_ = 2.0f;
         shooter::controller shooter_;
         cfg::control_params config_;
         uint32_t session_ = 0;
@@ -469,6 +483,7 @@ namespace robot
         bool active_ = false;
         bool fold_sample_valid_ = false;
         bool fold_open_ = false;
+        bool fold_request_offset_ = false;
         bool fold_moving_ = false;
         float fold_previous_ = 0.0f;
         float fold_position_ = 0.0f;
@@ -477,10 +492,10 @@ namespace robot
         bool pitch_level_active_ = false;
         bool pitch_manual_active_ = false;
         float pitch_manual_roll_target_ = 0.0f;
-        float pitch_attitude_gain_ = 6.0f;
         float pitch_level_speed_ = 1.0f;
         float fold_speed_ = 1.0f;
         float pitch_max_lead_ = 0.05f;
+        float pitch_gravity_torque_ = 0.0f;
     };
 
     class chassis_control

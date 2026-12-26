@@ -7,15 +7,52 @@
 
 namespace robot
 {
+namespace
+{
+// Selected circle-intersection branch. Encoder Fold decreases during extension.
+bool fold_pitch_target(float encoder, float& target)
+{
+    if (!std::isfinite(encoder) || encoder < cfg::fold_open_position - cfg::fold_tolerance ||
+        encoder > cfg::fold_closed_position + cfg::fold_tolerance)
+        return false;
+    const auto output_angle = [](float angle, float& result) {
+        const float x = cfg::fold_input_length * std::cos(angle) - cfg::fold_ground_length;
+        const float y = cfg::fold_input_length * std::sin(angle);
+        const float length = std::hypot(x, y);
+        if (!(length > 0.0f)) return false;
+        const float c = cfg::fold_output_length;
+        const float b = cfg::fold_coupler_length;
+        const float cosine = (c * c + length * length - b * b) / (2.0f * c * length);
+        if (!std::isfinite(cosine) || std::abs(cosine) > 1.00001f) return false;
+        result = std::atan2(y, x) - std::acos(std::clamp(cosine, -1.0f, 1.0f));
+        return true;
+    };
+    float zero = 0.0f;
+    float current = 0.0f;
+    const float position = std::clamp(encoder, cfg::fold_open_position, cfg::fold_closed_position);
+    if (!output_angle(cfg::fold_input_zero_angle, zero) ||
+        !output_angle(cfg::fold_input_zero_angle + position, current)) return false;
+    target = cfg::pitch_closed_level_position + std::remainder(current - zero, math::two_pi);
+    return std::isfinite(target) && target >= cfg::pitch_manual_motor_min &&
+        target <= cfg::pitch_closed_level_position + cfg::fold_tolerance;
+}
+}
+
 gimbal_control::gimbal_control(gimbal::axis_control& yaw, gimbal::axis_control& pitch,
     const cfg::control_params& config)
     : gimbal_(yaw, pitch, config.gimbal), fold_(config.gimbal.fold_mit), pitch_hold_({cfg::pitch_hold_mit.kp, cfg::pitch_hold_mit.kd}),
-      shooter_(config.shooter), config_(config)
+      pitch_manual_pid_(cfg::pitch_manual_axis), shooter_(config.shooter), config_(config)
 {
 }
 
 gimbal_output gimbal_control::update(const gimbal_input& input)
 {
+    const float manual_max_velocity = cfg::pitch_max_velocity;
+    if (std::isfinite(manual_max_velocity) && manual_max_velocity >= 0.0f && manual_max_velocity <= 10.0f)
+    {
+        pitch_manual_max_velocity_ = manual_max_velocity;
+        pitch_manual_pid_.set_max_velocity(manual_max_velocity);
+    }
     // Bounded live tuning; rejected writes leave the accepted controller values intact.
     const float pitch_kp = cfg::pitch_hold_mit.kp;
     const float pitch_kd = cfg::pitch_hold_mit.kd;
@@ -28,14 +65,9 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
     const float level_speed = cfg::pitch_level_max_speed;
     const float fold_speed = cfg::fold_max_speed;
     const float lead = cfg::pitch_level_max_lead;
-    if (level_speed >= 0.0f && level_speed <= 2.0f) pitch_level_speed_ = level_speed;
-    if (fold_speed >= 0.0f && fold_speed <= 2.0f) fold_speed_ = fold_speed;
+    if (level_speed >= 0.0f && level_speed <= 10.0f) pitch_level_speed_ = level_speed;
+    if (fold_speed >= 0.0f && fold_speed <= 10.0f) fold_speed_ = fold_speed;
     if (lead >= 0.0f && lead <= 0.1f) pitch_max_lead_ = lead;
-    const float attitude_gain = cfg::pitch_level_kp;
-    if (std::isfinite(attitude_gain) && attitude_gain >= 0.0f && attitude_gain <= 20.0f)
-    {
-        pitch_attitude_gain_ = attitude_gain;
-    }
     const bool sample_valid = std::isfinite(input.dt_s) && input.dt_s > 0.0f &&
                               input.dt_s <= config_.max_dt_s &&
                               input.now_ms - input.received_ms <= config_.feedback_timeout_ms;
@@ -96,12 +128,14 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
         const float measured = input.gimbal.fold.fdb.position;
         if (!fold_sample_valid_)
         {
-            // The closed zero is the only safe origin after disarm or feedback loss.
+            // Recover the physical endpoint and establish a fresh Fn1 toggle baseline.
             fold_position_ = measured;
             fold_previous_ = measured;
             fold_reference_ = measured;
             fold_sample_valid_ = true;
-            fold_open_ = false;
+            fold_open_ = std::abs(measured - cfg::fold_open_position) <= cfg::fold_tolerance &&
+                std::abs(input.gimbal.fold.fdb.velocity) <= cfg::pitch_refold_settle_speed;
+            fold_request_offset_ = fold_open_ != command.fold_requested;
         }
         else
         {
@@ -110,14 +144,22 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
         }
     }
 
-    const bool want_open = command.fold_requested;
+    const bool want_open = command.fold_requested != fold_request_offset_;
     // Measured direction: increasing motor position decreases IMU roll.
     const bool level_ready = input.attitude.online &&
         input.attitude.stage == imu::attitude::phase::running &&
         input.now_ms - input.attitude.received_ms <= config_.gimbal.attitude_timeout_ms &&
         std::isfinite(input.attitude.roll);
-    // Advance Fold only while Pitch tracks the level compensation target.
-    if (fold_online && pitch_online && level_ready && (want_open != fold_open_ || fold_moving_))
+    float linkage_target = 0.0f;
+    const bool linkage_ready = fold_online && fold_pitch_target(fold_position_, linkage_target);
+    // Before refolding, return the manually tilted Pitch joint to the linkage pose.
+    const bool recentering = !want_open && fold_open_ && !fold_moving_;
+    const bool recentered = pitch_online && linkage_ready &&
+        std::abs(input.gimbal.pitch.fdb.position - linkage_target) <= cfg::pitch_refold_tolerance &&
+        std::abs(input.gimbal.pitch.fdb.velocity) <= cfg::pitch_refold_settle_speed;
+    // Fold and Pitch use encoder geometry throughout folding and unfolding.
+    if (fold_online && pitch_online && linkage_ready && (!recentering || recentered) &&
+        (want_open != fold_open_ || fold_moving_))
     {
         fold_moving_ = true;
         const float target = want_open ? cfg::fold_open_position : cfg::fold_closed_position;
@@ -149,7 +191,7 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
                 cfg::pitch_manual_roll_min, cfg::pitch_manual_roll_max);
         }
         pitch_manual_roll_target_ = std::clamp(
-            pitch_manual_roll_target_ + std::clamp(command.pitch_rate, -cfg::remote.pitch_rate, cfg::remote.pitch_rate) * input.dt_s,
+            pitch_manual_roll_target_ + std::clamp(command.pitch_rate, -pitch_manual_max_velocity_, pitch_manual_max_velocity_) * input.dt_s,
             cfg::pitch_manual_roll_min, cfg::pitch_manual_roll_max);
         pitch_manual_active_ = true;
     }
@@ -157,6 +199,7 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
     {
         pitch_manual_active_ = false;
     }
+    output.pitch_target_roll = pitch_released ? pitch_manual_roll_target_ : cfg::pitch_level_roll;
     output.gimbal.pitch = {};
     if (pitch_online)
     {
@@ -166,43 +209,93 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
             pitch_level_reference_ = measured;
             pitch_level_active_ = true;
         }
-        const bool folded = fold_online && !want_open && !fold_moving_ &&
-            std::abs(fold_position_ - cfg::fold_closed_position) <= cfg::fold_tolerance;
-        if (folded)
+        if (!pitch_released && linkage_ready)
         {
-            // Hold the calibrated joint pose relative to the chassis on a slope.
-            const float step = pitch_level_speed_ * input.dt_s;
+            const float step = (recentering ? cfg::pitch_refold_speed : pitch_level_speed_) * input.dt_s;
             pitch_level_reference_ += std::clamp(
-                cfg::pitch_closed_level_position - pitch_level_reference_, -step, step);
-        }
-        else if (level_ready)
-        {
-            const float target = pitch_released ? pitch_manual_roll_target_ : cfg::pitch_level_roll;
-            const float max_speed = pitch_released ? cfg::remote.pitch_rate : pitch_level_speed_;
-            const float speed = std::clamp(pitch_attitude_gain_ * (input.attitude.roll - target),
-                -max_speed, max_speed);
-            float reference = std::clamp(pitch_level_reference_ + speed * input.dt_s,
-                measured - pitch_max_lead_, measured + pitch_max_lead_);
-            const float minimum = pitch_released ? cfg::pitch_manual_motor_min :
-                std::min(cfg::pitch_manual_motor_min, cfg::pitch_level_position);
-            const float maximum = pitch_released ? cfg::pitch_manual_motor_max :
-                std::max(cfg::pitch_manual_motor_max, cfg::pitch_closed_level_position);
-            // At a measured stop, freeze the target instead of commanding a jump inward.
-            if ((reference < minimum && reference < measured) ||
-                (reference > maximum && reference > measured))
-            {
-                reference = measured;
-            }
-            pitch_level_reference_ = reference;
+                linkage_target - pitch_level_reference_, -step, step);
         }
         // Keep the same MIT inner controller across fold/manual transitions.
-        output.gimbal.pitch = pitch_hold_.update(
-            {pitch_level_reference_, 0.0f, 0.0f}, {}, input.dt_s);
+        float gravity_target = 0.0f;
+        const float gravity_cos = cfg::pitch_gravity_cos;
+        const float gravity_sin = cfg::pitch_gravity_sin;
+        if (pitch_released && level_ready && std::isfinite(gravity_cos) &&
+            std::isfinite(gravity_sin) && std::abs(gravity_cos) <= 2.0f &&
+            std::abs(gravity_sin) <= 2.0f)
+        {
+            gravity_target = std::clamp(
+                gravity_cos * std::cos(input.attitude.roll) +
+                gravity_sin * std::sin(input.attitude.roll),
+                -cfg::pitch_gravity_limit, cfg::pitch_gravity_limit);
+        }
+        const float torque_step = cfg::pitch_gravity_slew * input.dt_s;
+        pitch_gravity_torque_ += std::clamp(
+            gravity_target - pitch_gravity_torque_, -torque_step, torque_step);
+        gimbal::axis_ref reference{};
+        reference.pos = pitch_level_reference_;
+        reference.torque_ff = pitch_gravity_torque_;
+        output.gimbal.pitch = pitch_hold_.update(reference, {}, input.dt_s);
     }
     else
     {
         pitch_level_active_ = false;
         pitch_manual_active_ = false;
+        pitch_gravity_torque_ = 0.0f;
+    }
+    if (pitch_released && level_ready)
+    {
+        const float roll = input.attitude.roll;
+        const float pitch = input.attitude.pitch;
+        const auto& gyro = input.attitude.gyro;
+        const bool rate_valid = std::isfinite(pitch) && std::abs(pitch) < 1.4f &&
+            std::isfinite(gyro.x) && std::isfinite(gyro.y) && std::isfinite(gyro.z);
+        if (rate_valid)
+        {
+            const float rate = gyro.x + std::tan(pitch) *
+                (std::sin(roll) * gyro.y + std::cos(roll) * gyro.z);
+            const cfg::pid_params position{cfg::pitch_position_pid.kp, cfg::pitch_position_pid.ki,
+                cfg::pitch_position_pid.kd, cfg::pitch_position_pid.max_iout};
+            const cfg::pid_params velocity{cfg::pitch_velocity_pid.kp, cfg::pitch_velocity_pid.ki,
+                cfg::pitch_velocity_pid.kd, cfg::pitch_velocity_pid.max_iout};
+            const auto gains_valid = [](const cfg::pid_params& gains) {
+                return gains.kp >= 0.0f && gains.kp <= 20.0f &&
+                    gains.ki >= 0.0f && gains.ki <= 10.0f &&
+                    gains.kd >= 0.0f && gains.kd <= 2.0f &&
+                    gains.max_iout >= 0.0f && gains.max_iout <= 2.0f;
+            };
+            if (gains_valid(position) && gains_valid(velocity))
+                pitch_manual_pid_.set_pid_params(position, velocity);
+            const gimbal::axis_feedback feedback{
+                {roll, rate}, {input.gimbal.pitch.fdb.position, input.gimbal.pitch.fdb.velocity}};
+            if (!pitch_pid_active_)
+            {
+                pitch_manual_pid_.reset(feedback);
+                // Carry static holding effort into the speed integrator at handover.
+                pitch_manual_pid_.seed_torque(input.gimbal.pitch.fdb.torque - pitch_gravity_torque_);
+                pitch_pid_active_ = true;
+            }
+            gimbal::axis_ref reference{};
+            reference.pos = pitch_manual_roll_target_;
+            reference.min_pos = cfg::pitch_manual_roll_min;
+            reference.max_pos = cfg::pitch_manual_roll_max;
+            auto effort = pitch_manual_pid_.update(reference, feedback, input.dt_s);
+            output.pitch_pid_active = true;
+            output.pitch_target_velocity = pitch_manual_pid_.target_velocity();
+            output.pitch_actual_velocity = rate;
+            effort.cmd.torque = std::clamp(effort.cmd.torque + pitch_gravity_torque_,
+                -cfg::pitch_manual_axis.max_cmd, cfg::pitch_manual_axis.max_cmd);
+            output.gimbal.pitch = effort;
+            // Seed the MIT position reference from the live joint before refolding.
+            pitch_level_reference_ = input.gimbal.pitch.fdb.position;
+        }
+        else
+        {
+            pitch_pid_active_ = false;
+        }
+    }
+    else
+    {
+        pitch_pid_active_ = false;
     }
     if (fold_online && pitch_online)
     {
@@ -217,7 +310,7 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
     }
     output.aim = gimbal.state;
     output.shooter = shooter_.update(fire, input.shooter, gimbal.state, input.dt_s);
-    output.fold_requested = command.fold_requested;
+    output.fold_requested = want_open;
     return output;
 }
 
@@ -234,6 +327,8 @@ void gimbal_control::reset(const gimbal_input& input)
     fold_moving_ = false;
     pitch_level_active_ = false;
     pitch_manual_active_ = false;
+    pitch_gravity_torque_ = 0.0f;
+    pitch_pid_active_ = false;
 }
 
 chassis_control::chassis_control(const cfg::control_params& config)

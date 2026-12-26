@@ -1,5 +1,6 @@
 #include "control.hpp"
 #include "configs/build_config.hpp"
+#include "configs/robot_config.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -166,6 +167,9 @@ command controller::update(const input& input, float dt_s)
     output.gimbal.mode = autoaim ? gimbal::mode::autoaim : gimbal::mode::manual;
     output.gimbal.yaw_rate =
         std::abs(value.right_x) > config_.deadband ? -value.right_x * config_.yaw_rate : 0.0f;
+    const float pitch_speed = cfg::pitch_max_velocity;
+    if (std::isfinite(pitch_speed) && pitch_speed >= 0.0f && pitch_speed <= 10.0f)
+        config_.pitch_rate = pitch_speed;
     output.gimbal.pitch_rate =
         std::abs(value.right_y) > config_.deadband ? value.right_y * config_.pitch_rate : 0.0f;
     output.gimbal.fold_requested = fold_requested_;

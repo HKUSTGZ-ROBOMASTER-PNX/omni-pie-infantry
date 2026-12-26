@@ -127,6 +127,14 @@ void pid_axis::reset(const axis_feedback& feedback)
     vel_.reset_state(velocity, velocity);
 }
 
+void pid_axis::seed_torque(float torque)
+{
+    if (std::isfinite(torque) && config_.direction != 0.0f)
+    {
+        vel_.seed_integral(torque / config_.direction);
+    }
+}
+
 void pid_axis::set_pid_params(
     const cfg::pid_params& position, const cfg::pid_params& velocity) noexcept
 {

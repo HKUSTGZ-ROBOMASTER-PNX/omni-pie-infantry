@@ -80,6 +80,7 @@ inline constexpr chassis_params chassis{
 };
 
 // Fill measured limits and tuned gains before enabling actuator output.
+inline volatile float pitch_max_velocity = 4.0f; // rad/s, shared stick and PID speed limit
 inline constexpr remote_params remote = [] {
     remote_params value{};
     value.vx = 2.0f; // m/s, before wheel-speed saturation
@@ -94,17 +95,30 @@ inline constexpr float pitch_manual_motor_max = 0.4428477f;
 // Fold travels from its calibrated zero toward negative position feedback.
 inline constexpr float fold_open_position = -1.977f; // rad, measured at the unfolded stop after zeroing
 inline constexpr float fold_closed_position = 0.0f;
+// Four-bar centre distances, mm; fitted assembly branch from three level poses.
+inline constexpr float fold_ground_length = 59.690f;
+inline constexpr float fold_input_length = 62.0f;
+inline constexpr float fold_coupler_length = 44.28f;
+inline constexpr float fold_output_length = 101.882f;
+inline constexpr float fold_input_zero_angle = 3.116428207f; // relative to OD, rad
 inline constexpr float pitch_level_position = 0.0f; // level at full extension
 inline constexpr float pitch_closed_level_position = 0.97304f; // measured level pose when folded
 inline constexpr float pitch_level_roll = 0.008f; // rad, measured horizontal attitude
-inline volatile float pitch_level_kp = 6.0f; // roll error to motor reference speed, 1/s
-inline volatile float pitch_level_max_speed = 1.0f; // rad/s
+inline volatile float pitch_level_max_speed = 7.0f; // rad/s
 inline volatile float pitch_level_max_lead = 0.05f; // rad, maximum reference tracking error
-inline volatile float fold_max_speed = 1.0f; // rad/s, initial commissioning limit
+inline volatile float fold_max_speed = 5.0f; // rad/s, initial commissioning limit
 inline constexpr float fold_tolerance = 0.05f;
+inline constexpr float pitch_refold_speed = 3.0f; // encoder recenter speed, rad/s
+inline constexpr float pitch_refold_tolerance = 0.1f; // rad
+inline constexpr float pitch_refold_settle_speed = 0.1f; // rad/s
 inline constexpr float pitch_level_tolerance = 0.05f;
-inline volatile mit_params fold_mit{20.0f, 0.5f}; // initial MIT gains, tune on hardware
-inline volatile mit_params pitch_hold_mit{50.0f, 0.5f};
+inline volatile mit_params fold_mit{20.0f, 1.0f}; // initial MIT gains, tune on hardware
+inline volatile mit_params pitch_hold_mit{100.0f, 1.5f};
+// Unfolded gravity model, N m. Tune from measured static holding torque.
+inline volatile float pitch_gravity_cos = 0.0f; // accepted range [-2, 2]
+inline volatile float pitch_gravity_sin = 0.0f; // accepted range [-2, 2]
+inline constexpr float pitch_gravity_limit = 1.0f; // feedforward component only, N m
+inline constexpr float pitch_gravity_slew = 1.0f; // N m/s
 inline constexpr gimbal_params gimbal{{20.0f, 0.5f}}; // runtime gains are applied each cycle
 inline constexpr shooter_params shooter{};
 inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::mode::torque, 0.0f,
@@ -112,6 +126,13 @@ inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::m
 // Enable handover only after the manual Pitch controller is configured and validated.
 inline constexpr bool pitch_manual_control_enabled = true;
 inline constexpr axis_params pitch_axis{{}, {}, {}, motor::mode::torque};
+// Unfolded roll cascade: angle PID -> Euler roll-rate PID -> motor torque.
+inline volatile pid_params pitch_position_pid{18.0f, 0.0f, 0.6f, 0.0f};
+inline volatile pid_params pitch_velocity_pid{1.0f, 1.0f, 0.0f, 2.0f};
+inline const axis_params pitch_manual_axis{
+    {pitch_position_pid.kp, pitch_position_pid.ki, pitch_position_pid.kd, pitch_position_pid.max_iout},
+    {pitch_velocity_pid.kp, pitch_velocity_pid.ki, pitch_velocity_pid.kd, pitch_velocity_pid.max_iout}, {},
+    motor::mode::torque, pitch_max_velocity, 3.0f, -1.0f};
 
 inline constexpr control_params control{remote, gimbal, shooter, chassis, 0.02f};
 inline constexpr thread_params gimbal_thread{4096, 4, 1};
