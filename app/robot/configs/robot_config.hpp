@@ -38,7 +38,7 @@ inline constexpr std::uint32_t fold_tx_period_us = 4000;//us, 250 Hz, for fold m
 // DJI speed-loop gains are discrete values tuned for the 1 ms motor tasks.
 inline constexpr pid_params fric_speed_pid{100.0f, 0.0f, 0.0f, 3.0f};
 inline constexpr pid_params trigger_speed_pid{200.0f, 0.0f, 0.0f, 1000.0f};
-inline constexpr pid_params wheel_speed_pid{200.0f, 0.2f, 0.0f, 4000.0f};
+inline constexpr pid_params wheel_speed_pid{500.0f, 0.0f, 0.0f, 0.0f};
 
 enum class motor_test_target : std::uint8_t
 {
@@ -68,7 +68,7 @@ inline constexpr float yaw_cmd_limit = 100.0f;
 inline constexpr chassis_params chassis{
     0.075f,                    // wheel_radius_m
     0.281532f,                      // radius_m
-    0.0f,                      // max_wheel_speed; fill before enabling output
+    40.0f,                     // max_wheel_speed, output-shaft rad/s
     {1.0f, 1.0f, 1.0f, 1.0f},  // wheel_dir: lf, lb, rb, rf
     0.0f,                      // yaw_front: replace with measured motor position, rad
     math::pi,                  // yaw_rear: replace with measured motor position, rad
@@ -82,6 +82,8 @@ inline constexpr chassis_params chassis{
 // Fill measured limits and tuned gains before enabling actuator output.
 inline constexpr remote_params remote = [] {
     remote_params value{};
+    value.vx = 2.0f; // m/s, before wheel-speed saturation
+    value.vy = 2.0f; // m/s, before wheel-speed saturation
     value.pitch_rate = 2.0f; // right stick Y, maximum commanded attitude rate, rad/s
     return value;
 }();
@@ -95,15 +97,15 @@ inline constexpr float fold_closed_position = 0.0f;
 inline constexpr float pitch_level_position = 0.0f; // level at full extension
 inline constexpr float pitch_closed_level_position = 0.97304f; // measured level pose when folded
 inline constexpr float pitch_level_roll = 0.008f; // rad, measured horizontal attitude
-inline constexpr float pitch_level_kp = 6.0f; // roll error to motor reference speed, 1/s
-inline constexpr float pitch_level_max_speed = 1.0f; // rad/s
-inline constexpr float pitch_level_max_lead = 0.05f; // rad, maximum reference tracking error
-inline constexpr float fold_max_speed = 1.0f; // rad/s, initial commissioning limit
+inline volatile float pitch_level_kp = 6.0f; // roll error to motor reference speed, 1/s
+inline volatile float pitch_level_max_speed = 1.0f; // rad/s
+inline volatile float pitch_level_max_lead = 0.05f; // rad, maximum reference tracking error
+inline volatile float fold_max_speed = 1.0f; // rad/s, initial commissioning limit
 inline constexpr float fold_tolerance = 0.05f;
 inline constexpr float pitch_level_tolerance = 0.05f;
-inline constexpr mit_params fold_mit{20.0f, 0.5f}; // initial MIT gains, tune on hardware
-inline constexpr mit_params pitch_hold_mit{80.0f, 0.5f};
-inline constexpr gimbal_params gimbal{fold_mit};
+inline volatile mit_params fold_mit{20.0f, 0.5f}; // initial MIT gains, tune on hardware
+inline volatile mit_params pitch_hold_mit{50.0f, 0.5f};
+inline constexpr gimbal_params gimbal{{20.0f, 0.5f}}; // runtime gains are applied each cycle
 inline constexpr shooter_params shooter{};
 inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::mode::torque, 0.0f,
     yaw_cmd_limit};

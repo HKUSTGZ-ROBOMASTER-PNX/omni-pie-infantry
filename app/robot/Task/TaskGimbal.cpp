@@ -14,6 +14,7 @@
 static_assert(acquisition::channel_count == 2U, "Gimbal acquisition records two IMU channels");
 #endif
 
+
 namespace
 {
 motor::dji::m3508 fric_left{motor::dji::m3508::gear_ratio::direct_drive};

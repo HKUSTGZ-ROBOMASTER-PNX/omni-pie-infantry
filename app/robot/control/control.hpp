@@ -1,5 +1,6 @@
 #pragma once
 
+
 #include "attitude.hpp"
 #include "motor.hpp"
 #include "remoter.hpp"
@@ -174,6 +175,14 @@ namespace robot
         class mit_axis final : public axis_control
         {
         public:
+            // Reject invalid debugger writes while retaining the previous gains.
+            void tune(float kp, float kd)
+            {
+                if (kp >= 0.0f && kp <= 500.0f && kd > 0.0f && kd <= 5.0f)
+                {
+                    params_ = {kp, kd};
+                }
+            }
             explicit mit_axis(cfg::mit_params params) : params_(params)
             {
             }
@@ -468,6 +477,10 @@ namespace robot
         bool pitch_level_active_ = false;
         bool pitch_manual_active_ = false;
         float pitch_manual_roll_target_ = 0.0f;
+        float pitch_attitude_gain_ = 6.0f;
+        float pitch_level_speed_ = 1.0f;
+        float fold_speed_ = 1.0f;
+        float pitch_max_lead_ = 0.05f;
     };
 
     class chassis_control

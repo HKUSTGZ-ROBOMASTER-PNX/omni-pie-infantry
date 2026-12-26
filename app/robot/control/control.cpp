@@ -9,13 +9,33 @@ namespace robot
 {
 gimbal_control::gimbal_control(gimbal::axis_control& yaw, gimbal::axis_control& pitch,
     const cfg::control_params& config)
-    : gimbal_(yaw, pitch, config.gimbal), fold_(config.gimbal.fold_mit), pitch_hold_(cfg::pitch_hold_mit),
+    : gimbal_(yaw, pitch, config.gimbal), fold_(config.gimbal.fold_mit), pitch_hold_({cfg::pitch_hold_mit.kp, cfg::pitch_hold_mit.kd}),
       shooter_(config.shooter), config_(config)
 {
 }
 
 gimbal_output gimbal_control::update(const gimbal_input& input)
 {
+    // Bounded live tuning; rejected writes leave the accepted controller values intact.
+    const float pitch_kp = cfg::pitch_hold_mit.kp;
+    const float pitch_kd = cfg::pitch_hold_mit.kd;
+    const float fold_kp = cfg::fold_mit.kp;
+    const float fold_kd = cfg::fold_mit.kd;
+    if (pitch_kp >= 0.0f && pitch_kp <= 100.0f && pitch_kd >= 0.05f && pitch_kd <= 5.0f)
+        pitch_hold_.tune(pitch_kp, pitch_kd);
+    if (fold_kp >= 0.0f && fold_kp <= 100.0f && fold_kd >= 0.05f && fold_kd <= 5.0f)
+        fold_.tune(fold_kp, fold_kd);
+    const float level_speed = cfg::pitch_level_max_speed;
+    const float fold_speed = cfg::fold_max_speed;
+    const float lead = cfg::pitch_level_max_lead;
+    if (level_speed >= 0.0f && level_speed <= 2.0f) pitch_level_speed_ = level_speed;
+    if (fold_speed >= 0.0f && fold_speed <= 2.0f) fold_speed_ = fold_speed;
+    if (lead >= 0.0f && lead <= 0.1f) pitch_max_lead_ = lead;
+    const float attitude_gain = cfg::pitch_level_kp;
+    if (std::isfinite(attitude_gain) && attitude_gain >= 0.0f && attitude_gain <= 20.0f)
+    {
+        pitch_attitude_gain_ = attitude_gain;
+    }
     const bool sample_valid = std::isfinite(input.dt_s) && input.dt_s > 0.0f &&
                               input.dt_s <= config_.max_dt_s &&
                               input.now_ms - input.received_ms <= config_.feedback_timeout_ms;
@@ -101,10 +121,10 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
     {
         fold_moving_ = true;
         const float target = want_open ? cfg::fold_open_position : cfg::fold_closed_position;
-        const float step = cfg::fold_max_speed * input.dt_s;
+        const float step = fold_speed_ * input.dt_s;
         fold_reference_ += std::clamp(target - fold_reference_, -step, step);
         if (std::abs(fold_position_ - target) <= cfg::fold_tolerance &&
-            std::abs(input.gimbal.fold.fdb.velocity) <= cfg::fold_max_speed)
+            std::abs(input.gimbal.fold.fdb.velocity) <= fold_speed_)
         {
             fold_reference_ = target;
             fold_open_ = want_open;
@@ -149,11 +169,11 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
         if (level_ready)
         {
             const float target = pitch_released ? pitch_manual_roll_target_ : cfg::pitch_level_roll;
-            const float max_speed = pitch_released ? cfg::remote.pitch_rate : cfg::pitch_level_max_speed;
-            const float speed = std::clamp(cfg::pitch_level_kp * (input.attitude.roll - target),
+            const float max_speed = pitch_released ? cfg::remote.pitch_rate : pitch_level_speed_;
+            const float speed = std::clamp(pitch_attitude_gain_ * (input.attitude.roll - target),
                 -max_speed, max_speed);
             float reference = std::clamp(pitch_level_reference_ + speed * input.dt_s,
-                measured - cfg::pitch_level_max_lead, measured + cfg::pitch_level_max_lead);
+                measured - pitch_max_lead_, measured + pitch_max_lead_);
             const float minimum = pitch_released ? cfg::pitch_manual_motor_min :
                 std::min(cfg::pitch_manual_motor_min, cfg::pitch_level_position);
             const float maximum = pitch_released ? cfg::pitch_manual_motor_max :

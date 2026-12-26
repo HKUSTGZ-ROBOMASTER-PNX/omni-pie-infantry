@@ -40,7 +40,7 @@ struct chassis_params
 {
     float wheel_radius_m = 0.0f;
     float radius_m = 0.0f;                      // chassis centre to wheel contact, square X-drive
-    float max_wheel_speed = 0.0f;               // rad/s, zero disables output
+    float max_wheel_speed = 2.0f;               // rad/s, zero disables output
     float wheel_dir[4]{1.0f, 1.0f, 1.0f, 1.0f}; // lf, lb, rb, rf (counter-clockwise from above)
     // Yaw motor feedback positions when aligned with each physical chassis head, rad.
     float yaw_front = 0.0f;
@@ -58,8 +58,8 @@ struct remote_params
     float pitch_rate = 0.0f;
     float mouse_yaw = 0.0f; // signed radians per mouse count
     float mouse_pitch = 0.0f;
-    float vx = 0.0f; // m/s
-    float vy = 0.0f;
+    float vx = 2.0f; // m/s
+    float vy = 2.0f;
     float wz = 0.0f;             // rad/s
     float keyboard_accel = 0.0f; // m/s^2
     float deadband = 0.02f;
