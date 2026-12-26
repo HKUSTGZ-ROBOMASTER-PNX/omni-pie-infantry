@@ -68,7 +68,7 @@ inline constexpr float yaw_cmd_limit = 100.0f;
 inline constexpr chassis_params chassis{
     0.075f,                    // wheel_radius_m
     0.281532f,                      // radius_m
-    0.0f,                      // max_wheel_speed; fill before enabling output
+    40.0f,                     // max_wheel_speed, output-shaft rad/s
     {1.0f, 1.0f, 1.0f, 1.0f},  // wheel_dir: lf, lb, rb, rf
     0.0f,                      // yaw_front: replace with measured motor position, rad
     math::pi,                  // yaw_rear: replace with measured motor position, rad
@@ -79,8 +79,14 @@ inline constexpr chassis_params chassis{
     0.2f,                      // turn_rate_tolerance: rad/s
 };
 
-// Fill measured limits and tuned gains before enabling actuator output.
-inline constexpr remote_params remote{};
+inline constexpr remote_params remote = [] {
+    remote_params value{};
+    value.vx = 2.0f; // m/s
+    value.vy = 2.0f; // m/s
+    return value;
+}();
+
+// Fill measured limits and tuned gains before enabling Fold and Pitch.
 inline constexpr fold_params fold{
     {0.0f, 0.0f}, // Fold MIT kp, kd
     {0.0f, 0.0f}, // Pitch zero hold MIT kp, kd
