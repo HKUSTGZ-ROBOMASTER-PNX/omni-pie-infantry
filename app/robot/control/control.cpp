@@ -166,7 +166,16 @@ gimbal_output gimbal_control::update(const gimbal_input& input)
             pitch_level_reference_ = measured;
             pitch_level_active_ = true;
         }
-        if (level_ready)
+        const bool folded = fold_online && !want_open && !fold_moving_ &&
+            std::abs(fold_position_ - cfg::fold_closed_position) <= cfg::fold_tolerance;
+        if (folded)
+        {
+            // Hold the calibrated joint pose relative to the chassis on a slope.
+            const float step = pitch_level_speed_ * input.dt_s;
+            pitch_level_reference_ += std::clamp(
+                cfg::pitch_closed_level_position - pitch_level_reference_, -step, step);
+        }
+        else if (level_ready)
         {
             const float target = pitch_released ? pitch_manual_roll_target_ : cfg::pitch_level_roll;
             const float max_speed = pitch_released ? cfg::remote.pitch_rate : pitch_level_speed_;
