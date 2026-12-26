@@ -177,26 +177,27 @@ namespace robot
             result update(const command& command, const imu::attitude::state& attitude,
                 const vision::target& vision, const feedback& feedback, uint32_t now_ms, float dt_s);
             void reset(const imu::attitude::state& attitude, const feedback& motors);
+            void set_fold_tuning(const cfg::fold_tuning& tuning);
 
         private:
             enum class fold_phase : uint8_t
             {
-                locked, // UP unconfirmed
+                idle,   // first sample after reset
+                locked, // Fold feedback lost
+                moving,
                 up,
-                centering,
-                lowering,
+                down,
             };
 
-            motor_command update_fold(bool requested, const feedback& motors, float dt_s);
+            motor_command update_fold(bool requested, const motor_feedback& fold, float dt_s);
 
             cfg::gimbal_params config_;
             axis_control& yaw_;
             axis_control& pitch_;
-            mit_axis fold_;
-            mit_axis pitch_hold_;
-            bool fold_configured_;
-            fold_phase phase_ = fold_phase::locked;
-            float fold_wait_pos_ = 0.0f;
+            fold_phase phase_ = fold_phase::idle;
+            bool last_fold_request_ = false;
+            float fold_ref_ = 0.0f;
+            float pitch_hold_ref_ = 0.0f;
             axis_ref yaw_ref_{};
             axis_ref pitch_ref_{};
             gimbal::mode mode_ = gimbal::mode::off;
@@ -454,14 +455,14 @@ namespace robot
     class gimbal_control
     {
     public:
-        gimbal_control(gimbal::axis_control& yaw, gimbal::axis_control& pitch,
-            const cfg::control_params& config);
+        // The task owns the gimbal and its axes for the lifetime of this controller.
+        gimbal_control(gimbal::controller& gimbal, const cfg::control_params& config);
 
         gimbal_output update(const gimbal_input& input);
         void reset(const gimbal_input& input);
 
     private:
-        gimbal::controller gimbal_;
+        gimbal::controller& gimbal_;
         shooter::controller shooter_;
         cfg::control_params config_;
         uint32_t session_ = 0;

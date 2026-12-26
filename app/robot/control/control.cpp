@@ -6,9 +6,8 @@
 
 namespace robot
 {
-gimbal_control::gimbal_control(gimbal::axis_control& yaw, gimbal::axis_control& pitch,
-    const cfg::control_params& config)
-    : gimbal_(yaw, pitch, config.gimbal), shooter_(config.shooter), config_(config)
+gimbal_control::gimbal_control(gimbal::controller& gimbal, const cfg::control_params& config)
+    : gimbal_(gimbal), shooter_(config.shooter), config_(config)
 {
 }
 

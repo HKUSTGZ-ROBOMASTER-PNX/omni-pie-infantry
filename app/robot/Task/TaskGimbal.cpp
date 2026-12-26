@@ -14,6 +14,22 @@
 static_assert(acquisition::channel_count == 2U, "Gimbal acquisition records two IMU channels");
 #endif
 
+#if DEBUG_TUNE
+namespace robot::debug
+{
+struct axis_tune
+{
+    cfg::pid_params position_pid;
+    cfg::pid_params velocity_pid;
+};
+
+// The debugger writes these values. Only the Gimbal thread applies them.
+volatile axis_tune debug_yaw{cfg::yaw_axis.pos, cfg::yaw_axis.vel};
+volatile axis_tune debug_pitch{cfg::pitch_axis.pos, cfg::pitch_axis.vel};
+volatile cfg::fold_tuning debug_fold = cfg::fold.tuning;
+} // namespace robot::debug
+#endif
+
 namespace
 {
 motor::dji::m3508 fric_left{motor::dji::m3508::gear_ratio::direct_drive};
@@ -25,14 +41,33 @@ constexpr motor::dm::config_t dm_config{robot::cfg::dm_position_limit,
     robot::cfg::dm_velocity_limit, robot::cfg::dm_torque_limit, 1.0f, true};
 motor::dm::dm4310 yaw_motor{dm_config, motor::dm::firmware_mode::mit};
 motor::dm::dm4310 pitch_motor{dm_config, motor::dm::firmware_mode::mit};
-motor::dm::dm4310 fold_motor{dm_config, motor::dm::firmware_mode::mit};
+constexpr motor::dm::config_t fold_config{robot::cfg::dm_position_limit,
+    robot::cfg::dm_velocity_limit, robot::cfg::dm_torque_limit, 1.0f, false};
+motor::dm::dm4310 fold_motor{fold_config, motor::dm::firmware_mode::mit};
 motor::dm::manager gimbal_motors;
 bool yaw_enabled = false;
 bool pitch_enabled = false;
 bool fold_enabled = false;
 
 #if DEBUG_TUNE
-void apply_yaw_tuning(robot::gimbal::pid_axis& yaw) noexcept;
+void apply_axis_tuning(robot::gimbal::pid_axis& axis, const volatile robot::debug::axis_tune& gains)
+{
+    const auto& position = gains.position_pid;
+    const auto& velocity = gains.velocity_pid;
+    axis.set_pid_params({position.kp, position.ki, position.kd, position.max_iout},
+        {velocity.kp, velocity.ki, velocity.kd, velocity.max_iout});
+}
+
+void apply_tuning(robot::gimbal::pid_axis& yaw, robot::gimbal::pid_axis& pitch,
+    robot::gimbal::controller& gimbal)
+{
+    using namespace robot::debug;
+    apply_axis_tuning(yaw, debug_yaw);
+    apply_axis_tuning(pitch, debug_pitch);
+    gimbal.set_fold_tuning({{debug_fold.mit.kp, debug_fold.mit.kd},
+        {debug_fold.pitch_hold.kp, debug_fold.pitch_hold.kd}, debug_fold.speed,
+        debug_fold.pitch_speed});
+}
 #endif
 
 void configure_speed_pid(motor::dji::motor& instance, const robot::cfg::pid_params& config)
@@ -133,7 +168,8 @@ void gimbal_thread_entry(ULONG)
 
     gimbal::pid_axis yaw(cfg::yaw_axis);
     gimbal::pid_axis pitch(cfg::pitch_axis);
-    gimbal_control control(yaw, pitch, cfg::control);
+    gimbal::controller gimbal(yaw, pitch, cfg::control.gimbal);
+    gimbal_control control(gimbal, cfg::control);
     auto sensors = gimbal_inputs.subscribe();
     // An absent subscription can never deliver valid feedback or disarm commands.
     if (!sensors.valid())
@@ -172,7 +208,7 @@ void gimbal_thread_entry(ULONG)
         input.dt_s = static_cast<float>(input.now_ms - previous_ms) * 0.001f;
         previous_ms = input.now_ms;
 
-        auto output = control.update(input);//turret
+        auto output = control.update(input);
         select_motor_test(output);
         apply(fric_left, output.shooter.fric_left);
         apply(fric_right, output.shooter.fric_right);
@@ -199,33 +235,8 @@ void gimbal_thread_entry(ULONG)
         gimbal_outputs.publish(output);
 
 #if DEBUG_TUNE
-        apply_yaw_tuning(yaw);
+        apply_tuning(yaw, pitch, gimbal);
 #endif
         tx_thread_sleep(cfg::gimbal_thread.period_ticks);
     }
 }
-
-#if DEBUG_TUNE
-namespace robot::debug
-{
-struct axis_tune
-{
-    cfg::pid_params position_pid;
-    cfg::pid_params velocity_pid;
-};
-
-// The debugger writes these gains. The Gimbal thread samples them for the next cycle.
-volatile axis_tune debug_yaw{cfg::yaw_axis.pos, cfg::yaw_axis.vel};
-} // namespace robot::debug
-
-namespace
-{
-void apply_yaw_tuning(robot::gimbal::pid_axis& yaw) noexcept
-{
-    const auto& position = robot::debug::debug_yaw.position_pid;
-    const auto& velocity = robot::debug::debug_yaw.velocity_pid;
-    yaw.set_pid_params({position.kp, position.ki, position.kd, position.max_iout},
-        {velocity.kp, velocity.ki, velocity.kd, velocity.max_iout});
-}
-} // namespace
-#endif

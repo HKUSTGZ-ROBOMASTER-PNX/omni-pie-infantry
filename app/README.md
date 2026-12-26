@@ -18,7 +18,8 @@ referee::read() ─────────────────────�
                                                         └→ vision::telemetry → USB TX
 ```
 
-- `gimbal_control::update(gimbal_input)` 返回 `gimbal_output`，包含云台、发射命令和瞄准状态。
+- `gimbal_control::update(input)` 返回 `gimbal_output`，包含云台、发射命令和瞄准状态。
+  TaskGimbal 持有 Yaw、Pitch 和 `gimbal::controller`，三者的生命周期覆盖 `gimbal_control`。
   Shooter 使用本周期的 `gimbal::status`，不会读取另一个线程或上一周期的瞄准结果。
 - `chassis_control::update(chassis_input)` 独立返回 `chassis::output`，不依赖云台输出。
   使用 Yaw 电机机械角度实现 P 跟随、解耦和视角平移转换，再调用正方形 X 型全向轮逆运动学。
@@ -33,24 +34,48 @@ referee::read() ─────────────────────�
   单位均为 rad 和 rad/s。两路取自本次输入快照，采样时刻可能不同。PID 使用 `attitude` 闭环。
   故障复位时电机反馈可能已过期，控制器应在恢复有效更新后再使用它生成目标。
 - 所有电机结果均为 `motor_command`，包含模式和命令值，默认 `relax`，不包含上下板协议。
-  Yaw 和展开到位后的 Pitch 使用 `pid_axis` 输出力矩。Yaw 调参字段为 `debug_yaw.position_pid` 和
-  `debug_yaw.velocity_pid`。
+  Yaw 和展开到位后的 Pitch 使用 `pid_axis` 输出力矩。Pitch 外环跟踪 IMU X 轴的
+  `roll`，内环跟踪 `roll_dot = gyro.x + sin(pitch) * yaw_dot`。正向推杆值
+  `right_y > 0` 增大目标 roll。电机正转使 roll 减小，故 `pitch_direction = -1`。
 
-### Fold 与 Pitch 联锁
+### Fold 与 Pitch 联动
 
-`fold_requested` 表示目标，解锁后默认 UP，置为 `true` 时请求 DOWN。Yaw 在切换期间继续使用
-原有 IMU 闭环。Fold 和 Pitch 回零都使用 MIT 电机坐标，位置单位为 rad，速度单位为 rad/s。
+`fold_requested = true` 请求 DOWN。解锁默认请求 UP，按一次 fn1 请求 DOWN，再按一次请求 UP。
+若解锁时机构处在收起位置，会自动展开。切换期间 Yaw 继续使用原有 IMU 闭环。
+Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速度单位为 rad/s。
 
-- 请求 DOWN 后，Fold 保持请求时的位置，Pitch 回到 `pitch_zero`，到位后 Fold 才下放到
-  `down`。下放中 Pitch 偏离零位超过 `release_tolerance` 时，Fold 停在当前位置等 Pitch 回零。
-- 请求 UP 后，Fold 运动到 `up`。到位后，Pitch 从当前 IMU 角度恢复控制。到位要求位置误差
-  不超过 `tolerance` 且速度绝对值不超过 `speed_tolerance`，保持时用较宽的 `release_tolerance`。
-- Fold 离线时自身 `relax`。未确认 UP 或请求 DOWN 时，Pitch 保持电机零位，忽略摇杆、鼠标和
-  视觉 Pitch 目标，禁止自瞄开火，手动发射策略不变。失能或控制超时仍按原逻辑停止输出。
+- 两轴在同一控制周期开始运动，各自按设定速度推进位置目标。Fold 走向请求的端点，中途反向时
+  从当前实测位置重新起步。两个方向都调用 `gimbal.cpp` 的 `pitch_during_fold()`，当前返回
+  `pitch_zero = 0`。后续可在此处按 Fold 编码器实测角度插值。当前没有连杆补偿。
+- 到位要求位置误差不超过 `tolerance` 且速度绝对值不超过 `speed_tolerance`。到位后按较宽的
+  `release_tolerance` 判断是否离开端点。UP 到位后，Pitch 从当前 IMU 角度接管双环 PID。
+  DOWN 到位后，Pitch 按斜坡移动到 `pitch_down = 0.97304`，用编码器保持该位置。
+- UP 机械软限位使用 `pitch_motor_min/max`。每周期将两端剩余行程按
+  `roll + pitch_direction * (编码器端点 - 当前编码器位置)` 换算到姿态目标坐标。
+  该换算假设直连、传动比 1:1。摇杆、鼠标、视觉和预测前馈共用这对边界。
+  到达边界后屏蔽向外的力矩并清除 PID 积分，仍允许反向退出。
+- Fold 离线时自身 `relax`，Pitch 在丢失 Fold 反馈时锁存当前编码器位置。未确认 UP 或请求
+  DOWN 时忽略摇杆、鼠标和视觉 Pitch 目标，禁止自瞄开火，手动发射策略不变。
+  失能、IMU 无效或控制超时仍按原逻辑停止输出。
 
-在 `robot_config.hpp` 的 `cfg::fold` 中标定 `up`、`down`、`pitch_zero` 和两组 MIT 增益
-（`mit`、`pitch_hold`）。当前角度和增益均为 0，Fold 与 Pitch 保持 `relax`。两端角距须大于
-`release_tolerance`，两组 kp 均须为正。上板前还需设置原有的 Pitch PID、限位与速度参数。
+### Pitch 和 Fold 上板调试
+
+1. 支撑机构，失能检查达妙上位机和 `robot_config.hpp` 中的 `dm_position_limit`、
+   `dm_velocity_limit`、`dm_torque_limit`。当前按 `dev/infantry` 三轴共用 P_MAX = 2π，
+   V_MAX = 15，T_MAX = 10。量程或电机零位不同需重新读数。确认 Pitch 编码器增大时 roll 减小，
+   Fold 和 Pitch 全行程都在同一圈内。按实车复核 Fold 两端、Pitch 展开限位和收起净空。
+   当前 Fold UP/DOWN 参考值为 -1.977/0，Pitch 展开软限位从两端各内收 0.03。
+   两轴同时起动，需在实车验证整个运动轨迹的机械净空。DOWN 不按坡度调整保持值。
+2. `DEBUG_TUNE=1` 时，Gimbal 线程在每个周期末读取 `robot::debug` 下的调参变量，下周期生效。
+   `debug_fold.mit` 和 `debug_fold.pitch_hold` 分别调 Fold 和 Pitch 保持的 MIT 增益。
+   初值分别为 (20, 0.5)、(50, 0.5)。主线已修复 Kd 编码量程，实车需复核阻尼。
+   `debug_fold.speed` 和 `debug_fold.pitch_speed` 分别设置两个斜坡的速度，填 0 暂停对应
+   目标的推进。Kp 清零仍保留 Kd，失能使用 pause。调试时支撑机构，低速检查两端和中途反向。
+3. `debug_pitch` 和 `debug_yaw` 分别提供 `position_pid`、`velocity_pid`。
+   UP 先调速度环，暂将位置环增益置零，
+   用短促小幅摇杆输入观察角速度响应。恢复位置环前先失能，防止积累的位置目标生效。
+   然后调位置环。积分和微分从 0 开始，使用积分时还需设置 `max_iout`。
+   调试值重启后丢失，将确认的参数写回 `cfg::pitch_axis` 和 `cfg::fold.tuning`。
 
 ### PNX Studio 高速采集
 
@@ -268,8 +293,8 @@ TaskInput → make_telemetry → vision::telemetry → Vision 线程 → USB TX
   才置 `vision_feedback.valid = true`；弹速单位 m/s，弹数必须来自实发统计，不能使用遥控请求数。
   `detect_color` 是上位机要检测的颜色，采集适配层负责从己方颜色转换。
 - 构造遥测时检查 IMU 在线/阶段/时间和发送数值，不检查未使用的电机时间，使用当前姿态的 WXYZ 四元数，
-  将连续 `total_yaw` 和 `pitch` 转为度，角速度使用机体系 `gyro.z/gyro.y`（rad/s）。
-  不再把旧机器人的 roll 当作 pitch。遥测 `mode` 保持 1，`reset_tracker` 保持 false；
+  将连续 `total_yaw` 和物理 Pitch 对应的 `roll` 转为度，角速度使用机体系
+  `gyro.z/gyro.x`（rad/s）。四元数仍为 IMU 原始姿态。遥测 `mode` 保持 1，`reset_tracker` 保持 false；
   时间戳与序号沿用源姿态，读取缓存不产生新的观测。
 - TaskInput 只发布有效遥测；所需裁判数据尚未取得时不会发送占位数据。
   TX 首次取得有效快照后保留最后一份数据并重复发送，包括后续传感器间断和 USB 重连；
@@ -295,7 +320,7 @@ cmake --build --preset h723_mc02
 ```
 
 测试脚本需要已配置的固件编译数据库和本机 g++；可通过 `-Compiler`、`-CompileDatabase` 指定路径。
-覆盖遥控边沿、累计事件、串级 PID/前馈、Fold 与 Pitch 联锁、Pitch 限位、视觉开火许可、热量/卡弹、
+覆盖遥控边沿、累计事件、串级 PID/前馈、Fold 与 Pitch 联动、Pitch 限位、视觉开火许可、热量/卡弹、
 两条控制链独立失效、遥测坐标/单位转换与毫秒计数回绕。控制超时测试使用独立的 50 ms 参数，
 不改变机器人当前关闭电机快照超时的设置。
 脚本同时运行 `input_test.cpp`：使用真实 Input 循环和 msg 复制，验证源时间戳、遥控映射、

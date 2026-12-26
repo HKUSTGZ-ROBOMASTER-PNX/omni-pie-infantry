@@ -73,13 +73,21 @@ struct mit_params
     float kd = 0.0f;
 };
 
-struct fold_params
+struct fold_tuning
 {
     mit_params mit{};
     mit_params pitch_hold{};
+    float speed = 0.0f;       // Fold position slew rate, rad/s
+    float pitch_speed = 0.0f; // Pitch MIT position slew rate, rad/s
+};
+
+struct fold_params
+{
+    fold_tuning tuning{};
     float up = 0.0f;                // Fold motor angle, rad
     float down = 0.0f;              // rad
-    float pitch_zero = 0.0f;        // Pitch motor angle, rad
+    float pitch_zero = 0.0f;        // Pitch encoder target during Fold travel, rad
+    float pitch_down = 0.0f;        // Pitch encoder hold after Fold settles DOWN, rad
     float tolerance = 0.0f;         // rad
     float speed_tolerance = 0.0f;   // rad/s
     float release_tolerance = 0.0f; // rad, wider than the arrival window
@@ -92,8 +100,9 @@ struct gimbal_params
     uint32_t vision_timeout_ms = 100;
     float yaw_rate_limit = 0.0f; // rad/s; positive limits are required to enable control
     float pitch_rate_limit = 0.0f;
-    float pitch_min = 0.0f; // rad; min < max is required
-    float pitch_max = 0.0f;
+    float pitch_motor_min = 0.0f; // mechanical soft stops in encoder radians
+    float pitch_motor_max = 0.0f;
+    float pitch_direction = 1.0f; // motor displacement per radian of increasing IMU roll
     float acquire_angle = 1.5707963f; // rad, wrapped yaw acquisition window
     float aim_tolerance = 0.02f;      // rad
 };

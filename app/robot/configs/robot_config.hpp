@@ -30,7 +30,8 @@ inline constexpr std::uint16_t yaw_feedback_id = 0x11;
 inline constexpr std::uint16_t pitch_feedback_id = 0x12;
 inline constexpr std::uint16_t fold_feedback_id = 0x13;
 
-inline constexpr float dm_position_limit = 2.0f * math::two_pi;
+// Match the drive's P_MAX before calibrating encoder positions.
+inline constexpr float dm_position_limit = math::two_pi;
 inline constexpr float dm_velocity_limit = 15.0f;
 inline constexpr float dm_torque_limit = 10.0f;
 inline constexpr std::uint32_t fold_tx_period_us = 4000;//us, 250 Hz, for fold motor
@@ -79,29 +80,53 @@ inline constexpr chassis_params chassis{
     0.2f,                      // turn_rate_tolerance: rad/s
 };
 
-inline constexpr remote_params remote = [] {
+inline constexpr remote_params remote = []
+{
     remote_params value{};
     value.vx = 2.0f; // m/s
     value.vy = 2.0f; // m/s
+    value.pitch_rate = 2.0f; // rad/s
     return value;
 }();
 
-// Fill measured limits and tuned gains before enabling Fold and Pitch.
+// dev/infantry calibration. Verify damping with the corrected MIT Kd encoding.
 inline constexpr fold_params fold{
-    {0.0f, 0.0f}, // Fold MIT kp, kd
-    {0.0f, 0.0f}, // Pitch zero hold MIT kp, kd
-    0.0f,         // up, rad
-    0.0f,         // down, rad
-    0.0f,         // pitch_zero, rad
-    0.03f,        // tolerance, rad
-    0.2f,         // speed_tolerance, rad/s
-    0.05f,        // release_tolerance, rad
+    {
+        {20.0f, 0.5f}, // Fold MIT kp, kd
+        {50.0f, 0.5f}, // Pitch hold MIT kp, kd
+        1.0f,          // Fold slew rate, rad/s
+        1.0f,          // Pitch MIT slew rate, rad/s
+    },
+    -1.977f,  // up, rad
+    0.0f,     // down, rad
+    0.0f,     // pitch_zero, rad
+    0.97304f, // pitch_down, rad, only with Fold confirmed DOWN
+    0.03f,    // tolerance, rad
+    0.2f,     // speed_tolerance, rad/s
+    0.05f,    // release_tolerance, rad
 };
-inline constexpr gimbal_params gimbal{fold};
+inline constexpr gimbal_params gimbal = []
+{
+    gimbal_params value{fold};
+    value.pitch_rate_limit = remote.pitch_rate;
+    // HINT: 展开时从实测机械止点向内留出调试余量，单位 rad。
+    constexpr float margin = 0.03f;
+    value.pitch_motor_min = -0.7809043f + margin;
+    value.pitch_motor_max = 0.4428477f - margin;
+    value.pitch_direction = -1.0f; // Increasing encoder angle decreases IMU roll.
+    return value;
+}();
+// HINT: 相同的 Fold 端点无法区分 UP 和 DOWN。
+static_assert(fold.up != fold.down);
+// HINT: 展开时的 Pitch 编码器上下限必须有序。
+static_assert(gimbal.pitch_motor_min < gimbal.pitch_motor_max);
 inline constexpr shooter_params shooter{};
 inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::mode::torque, 0.0f,
     yaw_cmd_limit};
-inline constexpr axis_params pitch_axis{{}, {}, {}, motor::mode::torque};
+// Initial commissioning gains only. Position Kp is in 1/s, velocity Kp in N m/(rad/s).
+inline constexpr axis_params pitch_axis{
+    {3.0f, 0.0f, 0.0f, 0.0f}, {0.2f, 0.0f, 0.0f, 0.0f}, {}, motor::mode::torque,
+    gimbal.pitch_rate_limit, 0.5f, gimbal.pitch_direction};
 
 inline constexpr control_params control{remote, gimbal, shooter, chassis, 0.02f};
 inline constexpr thread_params gimbal_thread{4096, 4, 1};

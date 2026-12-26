@@ -79,9 +79,9 @@ telemetry_sample make_telemetry(const gimbal_input& input)
     value.q[2] = attitude.quaternion.y;
     value.q[3] = attitude.quaternion.z;
     value.yaw = math::radians_to_degrees(attitude.total_yaw);
-    value.pitch = math::radians_to_degrees(attitude.pitch);
+    value.pitch = math::radians_to_degrees(attitude.roll);
     value.gyro_yaw = attitude.gyro.z;
-    value.gyro_pitch = attitude.gyro.y;
+    value.gyro_pitch = attitude.gyro.x;
     value.bullet_speed = feedback.bullet_speed;
     value.bullet_count = feedback.bullet_count;
     for (const float component : value.q)
