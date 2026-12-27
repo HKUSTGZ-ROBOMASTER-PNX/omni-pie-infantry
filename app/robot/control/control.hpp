@@ -6,6 +6,7 @@
 #include "pid.hpp"
 #include "msg.hpp"
 #include "configs/config_types.hpp"
+#include "configs/build_config.hpp"
 
 #include <cstdint>
 #include <limits>
@@ -204,6 +205,10 @@ namespace robot
             float pitch_hold_ref_ = 0.0f;
             axis_ref yaw_ref_{};
             axis_ref pitch_ref_{};
+#if DEBUG_SINGLE_AXIS
+            float pitch_wave_phase_ = 0.0f;
+            float pitch_wave_center_ = 0.0f;
+#endif
             gimbal::mode mode_ = gimbal::mode::off;
         };
 
@@ -230,6 +235,10 @@ namespace robot
             void reset(const axis_feedback& feedback) override;
             void set_pid_params(
                 const cfg::pid_params& position, const cfg::pid_params& velocity) noexcept;
+            void set_gravity_gain(float gain) noexcept
+            {
+                config_.ff.gravity_gain = gain;
+            }
 
         private:
             cfg::axis_params config_;

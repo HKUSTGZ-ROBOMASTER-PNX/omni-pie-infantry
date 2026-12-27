@@ -18,17 +18,13 @@ static_assert(acquisition::channel_count == 2U, "Gimbal acquisition records two 
 // Keep Studio watch paths identical to big_head's global PID tuning variables.
 volatile robot::cfg::pid_params yaw_pos_tuning = robot::cfg::yaw_axis.pos;
 volatile robot::cfg::pid_params yaw_spd_tuning = robot::cfg::yaw_axis.vel;
+volatile robot::cfg::pid_params pitch_pos_tuning = robot::cfg::pitch_axis.pos;
+volatile robot::cfg::pid_params pitch_spd_tuning = robot::cfg::pitch_axis.vel;
+volatile float pitch_gravity_gain = robot::cfg::pitch_axis.ff.gravity_gain;
 
 namespace robot::debug
 {
-struct axis_tune
-{
-    cfg::pid_params position_pid;
-    cfg::pid_params velocity_pid;
-};
-
 // The debugger writes these values. Only the Gimbal thread applies them.
-volatile axis_tune debug_pitch{cfg::pitch_axis.pos, cfg::pitch_axis.vel};
 volatile cfg::fold_tuning debug_fold = cfg::fold.tuning;
 
 // Flat symbols for Studio. Only the Gimbal thread writes these samples.
@@ -74,7 +70,8 @@ void apply_tuning(robot::gimbal::pid_axis& yaw, robot::gimbal::pid_axis& pitch,
 {
     using namespace robot::debug;
     apply_axis_tuning(yaw, yaw_pos_tuning, yaw_spd_tuning);
-    apply_axis_tuning(pitch, debug_pitch.position_pid, debug_pitch.velocity_pid);
+    apply_axis_tuning(pitch, pitch_pos_tuning, pitch_spd_tuning);
+    pitch.set_gravity_gain(pitch_gravity_gain);
     gimbal.set_fold_tuning({{debug_fold.mit.kp, debug_fold.mit.kd},
         {debug_fold.pitch_hold.kp, debug_fold.pitch_hold.kd}, debug_fold.speed,
         debug_fold.pitch_speed});

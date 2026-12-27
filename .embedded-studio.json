@@ -250,9 +250,53 @@
             "enabled": true
           }
         ]
+      },
+      {
+        "id": "gmy5kkykt1",
+        "name": "分组 3",
+        "enabled": true,
+        "collapsed": false,
+        "items": [
+          {
+            "key": "pitch_gravity_gain",
+            "enabled": true
+          },
+          {
+            "key": "pitch_pos_tuning.kp",
+            "enabled": true
+          },
+          {
+            "key": "pitch_pos_tuning.ki",
+            "enabled": true
+          },
+          {
+            "key": "pitch_pos_tuning.kd",
+            "enabled": true
+          },
+          {
+            "key": "pitch_pos_tuning.max_iout",
+            "enabled": true
+          },
+          {
+            "key": "pitch_spd_tuning.kp",
+            "enabled": true
+          },
+          {
+            "key": "pitch_spd_tuning.ki",
+            "enabled": true
+          },
+          {
+            "key": "pitch_spd_tuning.kd",
+            "enabled": true
+          },
+          {
+            "key": "pitch_spd_tuning.max_iout",
+            "enabled": true
+          }
+        ]
       }
     ],
-    "active": "gmy59ftqs1"
+    "active": "gmy5kkykt1"
   },
   "activePlot": "plot-my5bs071-6"
 }

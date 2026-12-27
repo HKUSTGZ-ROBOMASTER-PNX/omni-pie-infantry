@@ -5,6 +5,13 @@
 #include <cmath>
 #include <limits>
 
+#if DEBUG_SINGLE_AXIS
+#include "../../../tools/wave/sine.hpp"
+
+volatile float pitch_sine_frequency = 1.0f; // Hz
+volatile float pitch_sine_amp = 0.07f;      // rad
+#endif
+
 namespace robot
 {
 namespace gimbal
@@ -280,6 +287,10 @@ result controller::update(const command& command, const imu::attitude::state& at
         {
             pitch_ref_ = {pitch.pos};
             pitch_.reset(sample);
+#if DEBUG_SINGLE_AXIS
+            pitch_wave_phase_ = 0.0f;
+            pitch_wave_center_ = pitch.pos;
+#endif
         }
         if (tracking)
         {
@@ -292,6 +303,13 @@ result controller::update(const command& command, const imu::attitude::state& at
                 std::clamp(command.pitch_rate, -config_.pitch_rate_limit, config_.pitch_rate_limit);
             pitch_ref_ = {pitch_ref_.pos + rate * dt_s + command.pitch_delta};
         }
+#if DEBUG_SINGLE_AXIS
+        const float frequency = pitch_sine_frequency;
+        const auto sine = wave::sine(pitch_wave_phase_, frequency, pitch_sine_amp);
+        pitch_ref_ = {pitch_wave_center_ + sine.position, sine.velocity, sine.acceleration};
+        pitch_wave_phase_ =
+            std::remainder(pitch_wave_phase_ + math::two_pi * frequency * dt_s, math::two_pi);
+#endif
         reachable = limit_pitch(pitch_ref_, sample, config_);
         output.command.pitch = pitch_.update(pitch_ref_, sample, dt_s);
 

@@ -72,13 +72,15 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
    当前 Fold UP/DOWN 参考值为 -1.977/0，Pitch 展开软限位从两端各内收 0.03。
    需在实车验证整个运动轨迹的机械净空。DOWN 不按坡度调整保持值。
 2. `DEBUG_TUNE=1` 时，Gimbal 线程在每个周期末读取调参变量，下周期生效。
-   Pitch 和 Fold 的调参变量位于 `robot::debug` 下。
+   Fold 的调参变量位于 `robot::debug` 下，Yaw 和 Pitch 使用全局调参变量。
    `debug_fold.mit` 和 `debug_fold.pitch_hold` 分别调 Fold 和 Pitch 保持的 MIT 增益。
    初值分别为 (20, 1.0)、(100, 1.5)。主线按 0～5 编码 Kd，实车需复核阻尼。
    `debug_fold.speed` 和 `debug_fold.pitch_speed` 的初值分别为 5 和 7 rad/s，填 0 暂停对应
    目标的推进。Kp 清零仍保留 Kd，失能使用 pause。首次解锁前支撑机构，先调低斜坡速度，
    检查两端和中途反向。
-3. `debug_pitch` 提供 `position_pid`、`velocity_pid`。
+3. 全局变量 `pitch_pos_tuning`、`pitch_spd_tuning` 分别调整位置环和速度环，
+   两者均提供 `kp`、`ki`、`kd` 和 `max_iout`。全局变量 `pitch_gravity_gain`
+   调整重力前馈，当前使用 IMU roll 反馈角度计算余弦。
    Pitch 展开后的位置环初值为 (18, 0, 0.6)，速度环为 (1, 1, 0)，速度环积分限幅 2 N·m。
    满杆及速度环给定上限均为 4 rad/s，输出力矩上限为 3 N·m。上板先观察 UP 接管瞬间，
    再用小幅摇杆输入检查跟踪和回稳。将 Pitch 位置环全部置零后，手动摇杆无法驱动速度环。
