@@ -108,6 +108,7 @@ namespace robot
             bool aimed = false;//电控误差小
             // Accepted, fresh vision target permits firing; not the operator's fire request.
             bool fire_allowed = false;//视觉开火
+            bool vision_available = false; // A fresh target exists; fire_allowed still requires mode 2.
         };
 
         struct result
@@ -286,9 +287,8 @@ namespace robot
             bool continuous_ = false;
             bool aim_required_ = false;
             bool active_ = false;
-            bool blocked_ = false;
-            float shot_start_ = 0.0f;
-            float shot_time_ = 0.0f;
+            float fric_left_peak_ = 0.0f;
+            float fric_right_peak_ = 0.0f;
             float heat_estimate_ = 0.0f;
             uint32_t heat_sequence_ = 0;
             bool heat_seen_ = false;
@@ -395,6 +395,13 @@ namespace robot
             void reset(const input& input);
 
         private:
+            enum class shoot_mode : uint8_t
+            {
+                off,
+                warm,
+                automatic,
+            };
+
             void clear_session();
 
             cfg::remote_params config_;
@@ -402,7 +409,9 @@ namespace robot
             uint32_t sequence_ = 0;
             bool online_ = false;
             bool armed_ = false;
-            bool fric_enabled_ = false;
+            shoot_mode shoot_mode_ = shoot_mode::off;
+            uint32_t fn2_pressed_ms_ = 0;
+            bool fn2_pending_ = false;
             bool autoaim_ = false;
             bool fold_requested_ = false;
             bool spin_enabled_ = false;
@@ -410,9 +419,9 @@ namespace robot
             bool aim_rune_ = false;
             bool high_frequency_ = true;
             bool wheel_ready_ = false;
+            uint32_t shots_ = 0;
             float mouse_yaw_ = 0.0f;
             float mouse_pitch_ = 0.0f;
-            uint32_t shots_ = 0;
             uint32_t session_ = 0;
             float keyboard_vx_ = 0.0f;
             float keyboard_vy_ = 0.0f;

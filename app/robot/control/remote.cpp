@@ -14,8 +14,7 @@ void controller::on_frame(const input& input)
 {
     const auto& value = input.value;
     bool values_valid = std::isfinite(value.right_x) && std::isfinite(value.right_y) &&
-                        std::isfinite(value.left_x) && std::isfinite(value.left_y) &&
-                        std::isfinite(value.wheel);
+                        std::isfinite(value.left_x) && std::isfinite(value.left_y);
 #if KEYBOARD_CONTROL
     values_valid = values_valid && std::isfinite(value.mouse_x) && std::isfinite(value.mouse_y);
 #endif
@@ -65,11 +64,50 @@ void controller::on_frame(const input& input)
             }
             if (value.fn_2 && !previous_.fn_2)
             {
-                fric_enabled_ = !fric_enabled_;
+                fn2_pressed_ms_ = input.received_ms;
+                fn2_pending_ = true;
+            }
+            if (fn2_pending_)
+            {
+                // A long press consumes the gesture, including its eventual release.
+                if (input.received_ms - fn2_pressed_ms_ >= config_.fn2_hold_ms)
+                {
+                    shoot_mode_ = shoot_mode::off;
+                    fn2_pending_ = false;
+                }
+                else if (!value.fn_2)
+                {
+                    switch (shoot_mode_)
+                    {
+                        case shoot_mode::off:
+                            shoot_mode_ = shoot_mode::warm;
+                            break;
+                        case shoot_mode::warm:
+                            shoot_mode_ = shoot_mode::automatic;
+                            break;
+                        case shoot_mode::automatic:
+                            shoot_mode_ = shoot_mode::off;
+                            break;
+                    }
+                    fn2_pending_ = false;
+                }
             }
             if (value.button && !previous_.button)
             {
                 autoaim_ = !autoaim_;
+            }
+            const float wheel = std::abs(value.wheel);
+            if (wheel <= config_.wheel_release)
+            {
+                wheel_ready_ = true;
+            }
+            else if (wheel_ready_ && wheel >= config_.wheel_trigger)
+            {
+                wheel_ready_ = false;
+                if (shoot_mode_ == shoot_mode::warm)
+                {
+                    ++shots_;
+                }
             }
 #if KEYBOARD_CONTROL
             if (value.key.Q && !previous_.key.Q)
@@ -93,26 +131,7 @@ void controller::on_frame(const input& input)
                 turn_requested_ = true;
                 spin_enabled_ = false;
             }
-#endif
 
-            const float wheel = std::abs(value.wheel);
-            if (wheel <= config_.wheel_release)
-            {
-                wheel_ready_ = true;
-            }
-            else if (wheel_ready_ && wheel >= config_.wheel_trigger)
-            {
-                wheel_ready_ = false;
-                bool tracking = autoaim_;
-#if KEYBOARD_CONTROL
-                tracking = tracking || value.mouse_right;
-#endif
-                if (!tracking && fric_enabled_)
-                {
-                    ++shots_;
-                }
-            }
-#if KEYBOARD_CONTROL
             // Accumulate displacements: the consumer may run slower than this publisher.
             mouse_yaw_ -= value.mouse_x * config_.mouse_yaw;
             mouse_pitch_ -= value.mouse_y * config_.mouse_pitch;
@@ -150,14 +169,10 @@ command controller::update(const input& input, float dt_s)
     keyboard_vx_ += std::clamp(key_x * config_.vx - keyboard_vx_, -step, step);
     keyboard_vy_ += std::clamp(key_y * config_.vy - keyboard_vy_, -step, step);
     const bool autoaim = autoaim_ || value.mouse_right;
-    const bool auto_fire = autoaim && value.key.CTRL;
-    const bool manual_fire = value.mouse_left && !auto_fire;
     const bool spin = spin_enabled_;
     const bool decoupled = spin || value.key.SHIFT;
 #else
     const bool autoaim = autoaim_;
-    const bool auto_fire = autoaim_;
-    const bool manual_fire = false;
     const bool spin = value.left_sw == remotes::sw_state::up;
     const bool decoupled = spin || value.left_sw == remotes::sw_state::low;
 #endif
@@ -172,10 +187,10 @@ command controller::update(const input& input, float dt_s)
 #if KEYBOARD_CONTROL
     output.gimbal.aim_rune = aim_rune_;
 #endif
-    output.shooter.enabled = fric_enabled_;
-    output.shooter.fire = auto_fire || manual_fire;
-    output.shooter.continuous = auto_fire || manual_fire;
-    output.shooter.aim_required = auto_fire;
+    output.shooter.enabled = shoot_mode_ != shoot_mode::off;
+    output.shooter.fire = shoot_mode_ == shoot_mode::automatic;
+    output.shooter.continuous = shoot_mode_ == shoot_mode::automatic;
+    output.shooter.aim_required = shoot_mode_ == shoot_mode::automatic;
 #if KEYBOARD_CONTROL
     output.shooter.high_frequency = high_frequency_;
 #endif
@@ -203,7 +218,9 @@ command controller::update(const input& input, float dt_s)
 
 void controller::clear_session()
 {
-    fric_enabled_ = false;
+    shoot_mode_ = shoot_mode::off;
+    fn2_pressed_ms_ = 0;
+    fn2_pending_ = false;
     autoaim_ = false;
     fold_requested_ = false;
     spin_enabled_ = false;
@@ -211,11 +228,11 @@ void controller::clear_session()
     aim_rune_ = false;
     high_frequency_ = true;
     wheel_ready_ = false;
+    shots_ = 0;
     keyboard_vx_ = 0.0f;
     keyboard_vy_ = 0.0f;
     mouse_yaw_ = 0.0f;
     mouse_pitch_ = 0.0f;
-    shots_ = 0;
 }
 
 void controller::reset(const input& input)

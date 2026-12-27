@@ -156,6 +156,29 @@
           ]
         }
       }
+    },
+    "plot-my5bs071-6": {
+      "title": "曲线 6",
+      "linked": true,
+      "focused": "pmy5bs0721",
+      "layout": {
+        "type": "leaf",
+        "pane": "pmy5bs0721"
+      },
+      "panes": {
+        "pmy5bs0721": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::cfg::control.shooter.trigger_speed",
+              "label": "robot::cfg::control.shooter.trigger_speed",
+              "color": "var(--plot-1)",
+              "hidden": false
+            }
+          ]
+        }
+      }
     }
   },
   "watch": {
@@ -231,5 +254,5 @@
     ],
     "active": "gmy59ftqs1"
   },
-  "activePlot": "plot-my5awifg-5"
+  "activePlot": "plot-my5bs071-6"
 }

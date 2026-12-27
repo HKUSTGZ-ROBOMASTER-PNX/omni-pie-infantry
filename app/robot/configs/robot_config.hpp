@@ -85,8 +85,8 @@ inline constexpr chassis_params chassis{
 inline constexpr remote_params remote = []
 {
     remote_params value{};
-    value.vx = 0.5f; // m/s
-    value.vy = 0.5f; // m/s
+    value.vx = 1.0f; // m/s
+    value.vy = 1.0f; // m/s
     value.yaw_rate = 2.0f; // rad/s
     value.pitch_rate = 4.0f; // rad/s
     return value;
@@ -119,13 +119,20 @@ inline constexpr gimbal_params gimbal = []
     value.pitch_motor_min = -0.7809043f + margin;
     value.pitch_motor_max = 0.4428477f - margin;
     value.pitch_direction = -1.0f; // Increasing encoder angle decreases IMU roll.
+    value.aim_tolerance = 0.01f; // Match big_head's automatic-fire angle window, rad.
     return value;
 }();
 // HINT: 相同的 Fold 端点无法区分 UP 和 DOWN。
 static_assert(fold.up != fold.down);
 // HINT: 展开时的 Pitch 编码器上下限必须有序。
 static_assert(gimbal.pitch_motor_min < gimbal.pitch_motor_max);
-inline constexpr shooter_params shooter{600.0f};
+inline constexpr shooter_params shooter = []
+{
+    shooter_params value{};
+    value.fric_speed = 600.0f; // rad/s, left positive and right negative
+    value.trigger_speed = 4.0f; // M2006 output-shaft rad/s
+    return value;
+}();
 // Positive IMU yaw is CCW. Positive motor torque increases encoder position.
 inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::mode::torque, 2.0f,
     yaw_cmd_limit, -1.0f};

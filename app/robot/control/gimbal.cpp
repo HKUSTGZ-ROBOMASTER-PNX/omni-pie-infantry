@@ -333,6 +333,7 @@ result controller::update(const command& command, const imu::attitude::state& at
     }
 
     output.state.ready = true;
+    output.state.vision_available = target_valid;
     output.state.aimed = tracking && reachable && std::abs(yaw_error) <= config_.aim_tolerance &&
                          std::abs(vision.pitch - pitch.pos) <= config_.aim_tolerance;
     output.state.fire_allowed = tracking && reachable && vision.fire;
