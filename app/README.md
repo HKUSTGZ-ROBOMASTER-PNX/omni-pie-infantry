@@ -65,18 +65,20 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
 ### Pitch 和 Fold 上板调试
 
 1. 支撑机构，失能检查达妙上位机和 `robot_config.hpp` 中的 `dm_position_limit`、
-   `dm_velocity_limit`、`dm_torque_limit`。当前按 `dev/infantry` 三轴共用 P_MAX = 2π，
+   `dm_velocity_limit`、`dm_torque_limit`。Pitch 和 Fold 的 P_MAX 为 2π，Yaw 单独使用
+   `yaw_position_limit`，根据转一圈的实测值暂按 4π 换算，需复核上位机设置。三轴共用
    V_MAX = 15，T_MAX = 10。量程或电机零位不同需重新读数。确认 Pitch 编码器增大时 roll 减小，
    Fold 和 Pitch 全行程都在同一圈内。按实车复核 Fold 两端、Pitch 展开限位和收起净空。
    当前 Fold UP/DOWN 参考值为 -1.977/0，Pitch 展开软限位从两端各内收 0.03。
    需在实车验证整个运动轨迹的机械净空。DOWN 不按坡度调整保持值。
-2. `DEBUG_TUNE=1` 时，Gimbal 线程在每个周期末读取 `robot::debug` 下的调参变量，下周期生效。
+2. `DEBUG_TUNE=1` 时，Gimbal 线程在每个周期末读取调参变量，下周期生效。
+   Pitch 和 Fold 的调参变量位于 `robot::debug` 下。
    `debug_fold.mit` 和 `debug_fold.pitch_hold` 分别调 Fold 和 Pitch 保持的 MIT 增益。
    初值分别为 (20, 1.0)、(100, 1.5)。主线按 0～5 编码 Kd，实车需复核阻尼。
    `debug_fold.speed` 和 `debug_fold.pitch_speed` 的初值分别为 5 和 7 rad/s，填 0 暂停对应
    目标的推进。Kp 清零仍保留 Kd，失能使用 pause。首次解锁前支撑机构，先调低斜坡速度，
    检查两端和中途反向。
-3. `debug_pitch` 和 `debug_yaw` 分别提供 `position_pid`、`velocity_pid`。
+3. `debug_pitch` 提供 `position_pid`、`velocity_pid`。
    Pitch 展开后的位置环初值为 (18, 0, 0.6)，速度环为 (1, 1, 0)，速度环积分限幅 2 N·m。
    满杆及速度环给定上限均为 4 rad/s，输出力矩上限为 3 N·m。上板先观察 UP 接管瞬间，
    再用小幅摇杆输入检查跟踪和回稳。将 Pitch 位置环全部置零后，手动摇杆无法驱动速度环。
@@ -143,10 +145,19 @@ R 换头完成后保持新的 Head，失能不清除已经完成的 Head。
 `chassis_params::wheel_dir[0..3]`、轮速解算、反馈和输出结构均采用此顺序；
 当前 FDCAN3 的反馈 ID 依次为 `0x201/0x202/0x203/0x204`。换头不重排物理轮子。
 
-在 `robot/configs/robot_config.hpp` 的 `cfg::chassis` 填写 `yaw_front/yaw_rear`：
-两者都是云台分别对准物理车头/车尾时的 Yaw 电机反馈位置，单位 rad；当前 `0/π` 只是占位。
-`yaw_direction` 取 ±1，使云台相对底盘左转为正。`follow_kp` 单位为 (rad/s)/rad，
-`follow_max_wz` 单位为 rad/s；这两个参数暂为零，需填写后才产生跟随旋转。
+Yaw 以 2π 量程读到的两组车头和车尾位置按 4π 量程换算，绕回同一圈后分别取均值。
+`cfg::chassis` 中 `yaw_front` 为 -2.2999033 rad，`yaw_rear` 为 0.8516122 rad。
+云台左转时编码器减小、IMU 连续角增大，`yaw_direction` 为 -1。
+跟随增益为 4 (rad/s)/rad，角速度限幅为 1 rad/s，平移各轴限速 0.5 m/s。
+
+初调先将左拨杆置下位解耦。Yaw 位置环初值为零，速度环 Kp 为 0.5，力矩限幅 0.5 N·m。
+`DEBUG_TUNE=1` 时，Gimbal 线程每周期更新 `robot::debug` 下的只读观测量。
+曲线 4 显示 `yaw_pos_ref`、`yaw_pos_fdb`、`yaw_imu`（连续角，rad），
+曲线 3 显示 `yaw_vel_ref`、`yaw_vel_fdb`（rad/s）及遥控器指令。
+通过全局变量 `yaw_pos_tuning` 和 `yaw_spd_tuning` 分别调整位置环和速度环。
+两者均可修改 `kp`、`ki`、`kd` 和 `max_iout`。积分限幅默认为 0，启用积分时需设置正限幅。
+恢复位置环前先失能，以清除累积的角度目标。
+确认能保持世界系方向后，再切中位测试跟随。
 
 平移使用 `theta = wrap(yaw_direction * (yaw_position - yaw_front))` 转到底盘系，
 因此 Front、Rear 和小陀螺下 W 都沿云台视线方向。Follow 的角速度为

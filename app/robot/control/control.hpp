@@ -211,6 +211,19 @@ namespace robot
         public:
             explicit pid_axis(const cfg::axis_params& config);
 
+            struct signals
+            {
+                float pos_ref;
+                float pos_fdb;
+                float vel_ref;
+                float vel_fdb;
+            };
+
+            signals read_signals() const noexcept
+            {
+                return {pos_.ref, pos_.fdb, vel_.ref, vel_.fdb};
+            }
+
             motor_command update(
                 const axis_ref& ref, const axis_feedback& feedback, float dt_s) override;
             void reset(const axis_feedback& feedback) override;

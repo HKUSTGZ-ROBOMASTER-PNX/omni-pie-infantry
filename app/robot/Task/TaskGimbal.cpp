@@ -15,6 +15,10 @@ static_assert(acquisition::channel_count == 2U, "Gimbal acquisition records two 
 #endif
 
 #if DEBUG_TUNE
+// Keep Studio watch paths identical to big_head's global PID tuning variables.
+volatile robot::cfg::pid_params yaw_pos_tuning = robot::cfg::yaw_axis.pos;
+volatile robot::cfg::pid_params yaw_spd_tuning = robot::cfg::yaw_axis.vel;
+
 namespace robot::debug
 {
 struct axis_tune
@@ -24,9 +28,15 @@ struct axis_tune
 };
 
 // The debugger writes these values. Only the Gimbal thread applies them.
-volatile axis_tune debug_yaw{cfg::yaw_axis.pos, cfg::yaw_axis.vel};
 volatile axis_tune debug_pitch{cfg::pitch_axis.pos, cfg::pitch_axis.vel};
 volatile cfg::fold_tuning debug_fold = cfg::fold.tuning;
+
+// Flat symbols for Studio. Only the Gimbal thread writes these samples.
+volatile float yaw_pos_ref = 0.0f;
+volatile float yaw_pos_fdb = 0.0f;
+volatile float yaw_vel_ref = 0.0f;
+volatile float yaw_vel_fdb = 0.0f;
+volatile float yaw_imu = 0.0f;
 } // namespace robot::debug
 #endif
 
@@ -37,10 +47,12 @@ motor::dji::m3508 fric_right{motor::dji::m3508::gear_ratio::direct_drive};
 motor::dji::m2006 trigger;
 motor::dji::manager shooter_motors;
 
-constexpr motor::dm::config_t dm_config{robot::cfg::dm_position_limit,
+constexpr motor::dm::config_t yaw_config{robot::cfg::yaw_position_limit,
     robot::cfg::dm_velocity_limit, robot::cfg::dm_torque_limit, 1.0f, true};
-motor::dm::dm4310 yaw_motor{dm_config, motor::dm::firmware_mode::mit};
-motor::dm::dm4310 pitch_motor{dm_config, motor::dm::firmware_mode::mit};
+motor::dm::dm4310 yaw_motor{yaw_config, motor::dm::firmware_mode::mit};
+constexpr motor::dm::config_t pitch_config{robot::cfg::dm_position_limit,
+    robot::cfg::dm_velocity_limit, robot::cfg::dm_torque_limit, 1.0f, true};
+motor::dm::dm4310 pitch_motor{pitch_config, motor::dm::firmware_mode::mit};
 constexpr motor::dm::config_t fold_config{robot::cfg::dm_position_limit,
     robot::cfg::dm_velocity_limit, robot::cfg::dm_torque_limit, 1.0f, false};
 motor::dm::dm4310 fold_motor{fold_config, motor::dm::firmware_mode::mit};
@@ -50,10 +62,9 @@ bool pitch_enabled = false;
 bool fold_enabled = false;
 
 #if DEBUG_TUNE
-void apply_axis_tuning(robot::gimbal::pid_axis& axis, const volatile robot::debug::axis_tune& gains)
+void apply_axis_tuning(robot::gimbal::pid_axis& axis,
+    const volatile robot::cfg::pid_params& position, const volatile robot::cfg::pid_params& velocity)
 {
-    const auto& position = gains.position_pid;
-    const auto& velocity = gains.velocity_pid;
     axis.set_pid_params({position.kp, position.ki, position.kd, position.max_iout},
         {velocity.kp, velocity.ki, velocity.kd, velocity.max_iout});
 }
@@ -62,8 +73,8 @@ void apply_tuning(robot::gimbal::pid_axis& yaw, robot::gimbal::pid_axis& pitch,
     robot::gimbal::controller& gimbal)
 {
     using namespace robot::debug;
-    apply_axis_tuning(yaw, debug_yaw);
-    apply_axis_tuning(pitch, debug_pitch);
+    apply_axis_tuning(yaw, yaw_pos_tuning, yaw_spd_tuning);
+    apply_axis_tuning(pitch, debug_pitch.position_pid, debug_pitch.velocity_pid);
     gimbal.set_fold_tuning({{debug_fold.mit.kp, debug_fold.mit.kd},
         {debug_fold.pitch_hold.kp, debug_fold.pitch_hold.kd}, debug_fold.speed,
         debug_fold.pitch_speed});
@@ -235,6 +246,12 @@ void gimbal_thread_entry(ULONG)
         gimbal_outputs.publish(output);
 
 #if DEBUG_TUNE
+        const auto sample = yaw.read_signals();
+        debug::yaw_pos_ref = sample.pos_ref;
+        debug::yaw_pos_fdb = sample.pos_fdb;
+        debug::yaw_vel_ref = sample.vel_ref;
+        debug::yaw_vel_fdb = sample.vel_fdb;
+        debug::yaw_imu = input.attitude.total_yaw;
         apply_tuning(yaw, pitch, gimbal);
 #endif
         tx_thread_sleep(cfg::gimbal_thread.period_ticks);
