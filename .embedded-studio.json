@@ -1,0 +1,235 @@
+{
+  "connection": {
+    "mode": "attach",
+    "mock": false,
+    "chip": "STM32H723VG",
+    "elf": "build/h723_mc02/embedded_framework.elf",
+    "probe": "auto",
+    "speedKHz": 1000,
+    "protocol": "swd",
+    "connectUnderReset": false,
+    "flash": false,
+    "adapter": "builtin"
+  },
+  "plots": {
+    "plot-my5884ua": {
+      "title": "曲线 1",
+      "linked": true,
+      "focused": "pmy5884ua0",
+      "layout": {
+        "type": "leaf",
+        "pane": "pmy5884ua0"
+      },
+      "panes": {
+        "pmy5884ua0": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "imu::attitude::output.data_.total_yaw",
+              "label": "imu::attitude::output.data_.total_yaw",
+              "color": "var(--plot-3)",
+              "hidden": false
+            }
+          ]
+        }
+      }
+    },
+    "plot-my58rebw-2": {
+      "title": "曲线 2",
+      "linked": true,
+      "focused": "pmy58rebx0",
+      "layout": {
+        "type": "leaf",
+        "pane": "pmy58rebx0"
+      },
+      "panes": {
+        "pmy58rebx0": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::gimbal_feedback.data_.gimbal.yaw.fdb.position",
+              "label": "robot::gimbal_feedback.data_.gimbal.yaw.fdb.position",
+              "color": "var(--plot-1)",
+              "hidden": false
+            }
+          ]
+        }
+      }
+    },
+    "plot-my58rwcv-3": {
+      "title": "曲线 3",
+      "linked": true,
+      "focused": "pmy58rwcv1",
+      "layout": {
+        "type": "leaf",
+        "pane": "pmy58rwcv1"
+      },
+      "panes": {
+        "pmy58rwcv1": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::gimbal_inputs.data_.remote.gimbal.yaw_rate",
+              "label": "robot::gimbal_inputs.data_.remote.gimbal.yaw_rate",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::yaw_vel_ref",
+              "label": "Yaw rate ref (rad/s)",
+              "color": "var(--plot-2)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::yaw_vel_fdb",
+              "label": "Yaw rate fdb (rad/s)",
+              "color": "var(--plot-3)",
+              "hidden": false
+            }
+          ]
+        }
+      }
+    },
+    "plot-yaw-4": {
+      "title": "曲线 4",
+      "linked": true,
+      "focused": "pyaw4",
+      "layout": {
+        "type": "leaf",
+        "pane": "pyaw4"
+      },
+      "panes": {
+        "pyaw4": {
+          "windowSec": 17.279999999999998,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::debug::yaw_pos_ref",
+              "label": "Yaw pos ref (rad)",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::yaw_pos_fdb",
+              "label": "Yaw pos fdb (rad)",
+              "color": "var(--plot-2)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::yaw_imu",
+              "label": "IMU total_yaw (rad)",
+              "color": "var(--plot-3)",
+              "hidden": true
+            }
+          ]
+        }
+      }
+    },
+    "plot-my5awifg-5": {
+      "title": "曲线 5",
+      "linked": true,
+      "focused": "pmy5awifg0",
+      "layout": {
+        "type": "leaf",
+        "pane": "pmy5awifg0"
+      },
+      "panes": {
+        "pmy5awifg0": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::gimbal_feedback.data_.fric_left.fdb.velocity",
+              "label": "robot::gimbal_feedback.data_.fric_left.fdb.velocity",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::gimbal_feedback.data_.fric_right.fdb.velocity",
+              "label": "robot::gimbal_feedback.data_.fric_right.fdb.velocity",
+              "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        }
+      }
+    }
+  },
+  "watch": {
+    "groups": [
+      {
+        "id": "gmy58enbg1",
+        "name": "监视",
+        "enabled": true,
+        "collapsed": false,
+        "items": [
+          {
+            "key": "robot::debug::debug_yaw.position_pid.kp",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.position_pid.ki",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.position_pid.kd",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.velocity_pid.kp",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.velocity_pid.ki",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.velocity_pid.kd",
+            "enabled": true
+          },
+          {
+            "key": "robot::gimbal_feedback.data_.gimbal.yaw.fdb.position",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "gmy59ftqs1",
+        "name": "分组 2",
+        "enabled": true,
+        "collapsed": false,
+        "items": [
+          {
+            "key": "yaw_pos_tuning.kp",
+            "enabled": true
+          },
+          {
+            "key": "yaw_pos_tuning.ki",
+            "enabled": true
+          },
+          {
+            "key": "yaw_pos_tuning.kd",
+            "enabled": true
+          },
+          {
+            "key": "yaw_spd_tuning.kp",
+            "enabled": true
+          },
+          {
+            "key": "yaw_spd_tuning.ki",
+            "enabled": true
+          },
+          {
+            "key": "yaw_spd_tuning.kd",
+            "enabled": true
+          }
+        ]
+      }
+    ],
+    "active": "gmy59ftqs1"
+  },
+  "activePlot": "plot-my5awifg-5"
+}

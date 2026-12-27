@@ -18,7 +18,8 @@ referee::read() ─────────────────────�
                                                         └→ vision::telemetry → USB TX
 ```
 
-- `gimbal_control::update(gimbal_input)` 返回 `gimbal_output`，包含云台、发射命令和瞄准状态。
+- `gimbal_control::update(input)` 返回 `gimbal_output`，包含云台、发射命令和瞄准状态。
+  TaskGimbal 持有 Yaw、Pitch 和 `gimbal::controller`，三者的生命周期覆盖 `gimbal_control`。
   Shooter 使用本周期的 `gimbal::status`，不会读取另一个线程或上一周期的瞄准结果。
 - `chassis_control::update(chassis_input)` 独立返回 `chassis::output`，不依赖云台输出。
   使用 Yaw 电机机械角度实现 P 跟随、解耦和视角平移转换，再调用正方形 X 型全向轮逆运动学。
@@ -33,11 +34,55 @@ referee::read() ─────────────────────�
   单位均为 rad 和 rad/s。两路取自本次输入快照，采样时刻可能不同。PID 使用 `attitude` 闭环。
   故障复位时电机反馈可能已过期，控制器应在恢复有效更新后再使用它生成目标。
 - 所有电机结果均为 `motor_command`，包含模式和命令值，默认 `relax`，不包含上下板协议。
-  Yaw、Pitch 使用 `pid_axis` 输出力矩。Yaw 调参字段为 `debug_yaw.position_pid` 和
-  `debug_yaw.velocity_pid`。
-- Fold 使用 `mit_axis`，增益见 `robot_config.hpp` 的 `fold_mit`。
-  `gimbal_input::fold_target` 提供电机位置（rad）、速度（rad/s）和前馈力矩（N·m）。
-  未给目标或 Fold 离线时保持 `relax`。目前 `fold_requested` 仅传递请求，不生成目标。
+  Yaw 和展开到位后的 Pitch 使用 `pid_axis` 输出力矩。Pitch 外环跟踪 IMU X 轴的
+  `roll`，内环跟踪 `roll_dot = gyro.x + sin(pitch) * yaw_dot`。正向推杆值
+  `right_y > 0` 增大目标 roll。手动 Pitch 将摇杆角速度积分到角度目标，速度环给定来自
+  位置环。视觉跟踪仍使用目标速度和加速度前馈。电机正转使 roll 减小，故 `pitch_direction = -1`。
+
+### Fold 与 Pitch 联动
+
+`fold_requested = true` 请求 DOWN。解锁默认请求 UP，按一次 fn1 请求 DOWN，再按一次请求 UP。
+若解锁时机构处在收起位置，会自动展开。切换期间 Yaw 继续使用原有 IMU 闭环。
+Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速度单位为 rad/s。
+
+- Fold 和 Pitch 同时起步，收起前不等待 Pitch 归零。中途反向时 Fold 从实测位置重新起步。
+  展开和收起共用 `pitch_during_fold()`。它用 Fold 编码器实测角和 `cfg::fold.linkage`
+  解四杆机构，再按输出杆转角映射到 Pitch 的两个标定端点 `pitch_zero = 0` 和
+  `pitch_down = 0.97304`。杆长为轴心距（mm），输入杆初角相对机架杆在 DOWN 时测量（rad）。
+  Fold 半程（-0.9885 rad）对应 Pitch 约 0.39982 rad。靠近 UP 时模型有小幅反向，
+  Pitch 最低约 -0.00788 rad。`pitch_speed` 限制 MIT 指令的变化速度，实际跟随可能滞后。
+- 到位要求位置误差不超过 `tolerance` 且速度绝对值不超过 `speed_tolerance`。到位后按较宽的
+  `release_tolerance` 判断是否离开端点。UP 到位后，Pitch 从当前 IMU 角度接管双环 PID。
+  DOWN 到位后，Pitch 继续按斜坡跟踪并保持 `pitch_down`。
+- UP 机械软限位使用 `pitch_motor_min/max`。每周期将两端剩余行程按
+  `roll + pitch_direction * (编码器端点 - 当前编码器位置)` 换算到姿态目标坐标。
+  该换算假设直连、传动比 1:1。摇杆、鼠标、视觉和预测前馈共用这对边界。
+  到达边界后屏蔽向外的力矩，仍允许反向退出。触限时保留 PID 状态。
+- Fold 离线时自身 `relax`，Pitch 在丢失 Fold 反馈时锁存当前编码器位置。未确认 UP 或请求
+  DOWN 时忽略摇杆、鼠标和视觉 Pitch 目标，禁止自瞄开火，手动发射策略不变。
+  失能、IMU 无效或控制超时仍按原逻辑停止输出。
+
+### Pitch 和 Fold 上板调试
+
+1. 支撑机构，失能检查达妙上位机和 `robot_config.hpp` 中的 `dm_position_limit`、
+   `dm_velocity_limit`、`dm_torque_limit`。Pitch 和 Fold 的 P_MAX 为 2π，Yaw 单独使用
+   `yaw_position_limit`，根据转一圈的实测值暂按 4π 换算，需复核上位机设置。三轴共用
+   V_MAX = 15，T_MAX = 10。量程或电机零位不同需重新读数。确认 Pitch 编码器增大时 roll 减小，
+   Fold 和 Pitch 全行程都在同一圈内。按实车复核 Fold 两端、Pitch 展开限位和收起净空。
+   当前 Fold UP/DOWN 参考值为 -1.977/0，Pitch 展开软限位从两端各内收 0.03。
+   需在实车验证整个运动轨迹的机械净空。DOWN 不按坡度调整保持值。
+2. `DEBUG_TUNE=1` 时，Gimbal 线程在每个周期末读取调参变量，下周期生效。
+   Pitch 和 Fold 的调参变量位于 `robot::debug` 下。
+   `debug_fold.mit` 和 `debug_fold.pitch_hold` 分别调 Fold 和 Pitch 保持的 MIT 增益。
+   初值分别为 (20, 1.0)、(100, 1.5)。主线按 0～5 编码 Kd，实车需复核阻尼。
+   `debug_fold.speed` 和 `debug_fold.pitch_speed` 的初值分别为 5 和 7 rad/s，填 0 暂停对应
+   目标的推进。Kp 清零仍保留 Kd，失能使用 pause。首次解锁前支撑机构，先调低斜坡速度，
+   检查两端和中途反向。
+3. `debug_pitch` 提供 `position_pid`、`velocity_pid`。
+   Pitch 展开后的位置环初值为 (18, 0, 0.6)，速度环为 (1, 1, 0)，速度环积分限幅 2 N·m。
+   满杆及速度环给定上限均为 4 rad/s，输出力矩上限为 3 N·m。上板先观察 UP 接管瞬间，
+   再用小幅摇杆输入检查跟踪和回稳。将 Pitch 位置环全部置零后，手动摇杆无法驱动速度环。
+   调试值重启后丢失，将确认的参数写回 `cfg::pitch_axis` 和 `cfg::fold.tuning`。
 
 ### PNX Studio 高速采集
 
@@ -58,7 +103,7 @@ Studio 选择与板上程序匹配的 `build/h723_acquisition/embedded_framework
 | 输入 | 行为 |
 |---|---|
 | pause 按下沿 | 解锁/失能；重置摩擦轮、自瞄、Fold 请求 |
-| fn1 按下沿 | 切换 Fold 请求，仅留接口 |
+| fn1 按下沿 | 切换 Fold 的 UP / DOWN 请求 |
 | fn2 按下沿 | 切换摩擦轮 |
 | 拨轮离开中位 | 手动单发一次；回中后才接受下次动作，自瞄时忽略 |
 | trigger（`reading.button`）按下沿 | 切换手动/自瞄 |
@@ -98,12 +143,21 @@ R 换头完成后保持新的 Head，失能不清除已经完成的 Head。
 
 四轮统一按俯视逆时针顺序排列：左前 LF、左后 LB、右后 RB、右前 RF。
 `chassis_params::wheel_dir[0..3]`、轮速解算、反馈和输出结构均采用此顺序；
-当前 CAN2 的反馈 ID 依次为 `0x201/0x202/0x203/0x204`。换头不重排物理轮子。
+当前 FDCAN3 的反馈 ID 依次为 `0x201/0x202/0x203/0x204`。换头不重排物理轮子。
 
-在 `robot/configs/robot_config.hpp` 的 `cfg::chassis` 填写 `yaw_front/yaw_rear`：
-两者都是云台分别对准物理车头/车尾时的 Yaw 电机反馈位置，单位 rad；当前 `0/π` 只是占位。
-`yaw_direction` 取 ±1，使云台相对底盘左转为正。`follow_kp` 单位为 (rad/s)/rad，
-`follow_max_wz` 单位为 rad/s；这两个参数暂为零，需填写后才产生跟随旋转。
+Yaw 以 2π 量程读到的两组车头和车尾位置按 4π 量程换算，绕回同一圈后分别取均值。
+`cfg::chassis` 中 `yaw_front` 为 -2.2999033 rad，`yaw_rear` 为 0.8516122 rad。
+云台左转时编码器减小、IMU 连续角增大，`yaw_direction` 为 -1。
+跟随增益为 4 (rad/s)/rad，角速度限幅为 1 rad/s，平移各轴限速 0.5 m/s。
+
+初调先将左拨杆置下位解耦。Yaw 位置环初值为零，速度环 Kp 为 0.5，力矩限幅 0.5 N·m。
+`DEBUG_TUNE=1` 时，Gimbal 线程每周期更新 `robot::debug` 下的只读观测量。
+曲线 4 显示 `yaw_pos_ref`、`yaw_pos_fdb`、`yaw_imu`（连续角，rad），
+曲线 3 显示 `yaw_vel_ref`、`yaw_vel_fdb`（rad/s）及遥控器指令。
+通过全局变量 `yaw_pos_tuning` 和 `yaw_spd_tuning` 分别调整位置环和速度环。
+两者均可修改 `kp`、`ki`、`kd` 和 `max_iout`。积分限幅默认为 0，启用积分时需设置正限幅。
+恢复位置环前先失能，以清除累积的角度目标。
+确认能保持世界系方向后，再切中位测试跟随。
 
 平移使用 `theta = wrap(yaw_direction * (yaw_position - yaw_front))` 转到底盘系，
 因此 Front、Rear 和小陀螺下 W 都沿云台视线方向。Follow 的角速度为
@@ -121,7 +175,7 @@ TaskInput 独占换头状态，并向两个任务发布同一份命令；云台�
 前到后转 +π，后到前转 -π。目标在换头开始时锁定为「当前连续世界 Yaw ±π」，
 之后不随底盘转动或电机反馈改变，也不对目标或到位误差取模。这样保留原来的观察偏角，
 例如从 20° 转到 200°，而不是对准 Rear 的 180° 标定位置；Front/Rear 零位仍用于底盘跟随。
-换头期间底盘强制 Decoupled、`vx/vy/wz=0`，屏蔽手动/自瞄 Yaw 和拨弹，保留手动 Pitch
+换头期间底盘强制 Decoupled、`vx/vy/wz=0`，屏蔽手动/自瞄 Yaw 和拨弹，保留 UP 时的手动 Pitch
 及摩擦轮转速；鼠标和单发累计量正常消费，结束后不补执行换头期间的操作。
 
 连续世界角误差不超过 `cfg::chassis.turn_tolerance`（默认 0.03 rad），且世界 Yaw 角速度不超过
@@ -198,8 +252,14 @@ R 会清除进入换头前的小陀螺状态；换头期间的新 R 不排队。
 未解锁或数据失效返回 `relax`；视觉失效回到手动目标，不允许自动开火。
 
 `robot/configs/robot_config.hpp` 中未确认的增益、速度、几何限制保持未使能默认值，
-需要实测填写，不能直接上电试转。当前配置为 Shooter FDCAN1、Chassis FDCAN2、Gimbal FDCAN3；
+需要实测填写，不能直接上电试转。当前配置为 Shooter FDCAN1、Gimbal FDCAN2、Chassis FDCAN3；
 底盘轮序为 LF/LB/RB/RF，云台 ID 和控制协议仍须结合实际电机型号确认后才能接线。
+
+MC02 板载灯按物理接口编号闪烁。1 次为 FDCAN1（发射），2 次为 FDCAN2（云台），
+3 次为 FDCAN3（底盘）。红灯表示总线错误，黄灯表示自上次检查以来发送 FIFO 满或
+接收丢帧计数增加，蓝灯表示该组至少一台电机离线。同一路同时出现多种异常时，
+只显示优先级最高的一种，顺序为红、黄、蓝。
+
 电机采集适配、IMU/视觉坐标对齐、电机模式适配、轮速闭环和功率限制、
 实际 CAN 发送仍是后续工作；
 当前没有新增统一 Motor Thread。
@@ -249,8 +309,8 @@ TaskInput → make_telemetry → vision::telemetry → Vision 线程 → USB TX
   才置 `vision_feedback.valid = true`；弹速单位 m/s，弹数必须来自实发统计，不能使用遥控请求数。
   `detect_color` 是上位机要检测的颜色，采集适配层负责从己方颜色转换。
 - 构造遥测时检查 IMU 在线/阶段/时间和发送数值，不检查未使用的电机时间，使用当前姿态的 WXYZ 四元数，
-  将连续 `total_yaw` 和 `pitch` 转为度，角速度使用机体系 `gyro.z/gyro.y`（rad/s）。
-  不再把旧机器人的 roll 当作 pitch。遥测 `mode` 保持 1，`reset_tracker` 保持 false；
+  将连续 `total_yaw` 和物理 Pitch 对应的 `roll` 转为度，角速度使用机体系
+  `gyro.z/gyro.x`（rad/s）。四元数仍为 IMU 原始姿态。遥测 `mode` 保持 1，`reset_tracker` 保持 false；
   时间戳与序号沿用源姿态，读取缓存不产生新的观测。
 - TaskInput 只发布有效遥测；所需裁判数据尚未取得时不会发送占位数据。
   TX 首次取得有效快照后保留最后一份数据并重复发送，包括后续传感器间断和 USB 重连；
@@ -276,7 +336,7 @@ cmake --build --preset h723_mc02
 ```
 
 测试脚本需要已配置的固件编译数据库和本机 g++；可通过 `-Compiler`、`-CompileDatabase` 指定路径。
-覆盖遥控边沿、累计事件、串级 PID/前馈、Pitch 限位、视觉开火许可、热量/卡弹、
+覆盖遥控边沿、累计事件、串级 PID/前馈、Fold 与 Pitch 联动、Pitch 限位、视觉开火许可、热量/卡弹、
 两条控制链独立失效、遥测坐标/单位转换与毫秒计数回绕。控制超时测试使用独立的 50 ms 参数，
 不改变机器人当前关闭电机快照超时的设置。
 脚本同时运行 `input_test.cpp`：使用真实 Input 循环和 msg 复制，验证源时间戳、遥控映射、
@@ -356,7 +416,7 @@ Chassis Control Thread
       Device
         │
         ▼
-       CAN1
+       CAN3
 ```
 
 这里 `Motor` 是 Device，而不是 `Motor Thread`。
@@ -605,7 +665,7 @@ gimbal_command
                  ▼                         ▼
         Chassis Motor Device      Gimbal Motor Device
                  │                         │
-                CAN1                      CAN2
+                CAN3                      CAN2
 ```
 
 ### 6.1 Chassis Control Thread
@@ -645,7 +705,7 @@ Chassis Motor Command
 Chassis Motor Device
         │
         ▼
-CAN1
+CAN3
 ```
 
 负责：
@@ -778,7 +838,7 @@ CAN
 假设底盘和云台使用独立 CAN：
 
 ```text
-Chassis Control ──> Chassis Motor ──> CAN1
+Chassis Control ──> Chassis Motor ──> CAN3
 
 Gimbal Control ───> Gimbal Motor ───> CAN2
 ```
@@ -1857,7 +1917,7 @@ Control 必须考虑以下情况：
    Chassis Motor        Gimbal Motor
       Device                Device
           │                   │
-         CAN1                CAN2
+         CAN3                CAN2
 
 
           Low Frequency / Optional
@@ -1887,7 +1947,7 @@ Command    Command
 Motor      Motor
 Device     Device
    │         │
-  CAN1      CAN2
+  CAN3      CAN2
 ```
 
 ---

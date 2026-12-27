@@ -40,7 +40,7 @@ struct chassis_params
 {
     float wheel_radius_m = 0.0f;
     float radius_m = 0.0f;                      // chassis centre to wheel contact, square X-drive
-    float max_wheel_speed = 2.0f;               // rad/s, zero disables output
+    float max_wheel_speed = 0.0f;               // rad/s, zero disables output
     float wheel_dir[4]{1.0f, 1.0f, 1.0f, 1.0f}; // lf, lb, rb, rf (counter-clockwise from above)
     // Yaw motor feedback positions when aligned with each physical chassis head, rad.
     float yaw_front = 0.0f;
@@ -58,8 +58,8 @@ struct remote_params
     float pitch_rate = 0.0f;
     float mouse_yaw = 0.0f; // signed radians per mouse count
     float mouse_pitch = 0.0f;
-    float vx = 2.0f; // m/s
-    float vy = 2.0f;
+    float vx = 0.0f; // m/s
+    float vy = 0.0f;
     float wz = 0.0f;             // rad/s
     float keyboard_accel = 0.0f; // m/s^2
     float deadband = 0.02f;
@@ -73,15 +73,46 @@ struct mit_params
     float kd = 0.0f;
 };
 
+struct fold_tuning
+{
+    mit_params mit{};
+    mit_params pitch_hold{};
+    float speed = 0.0f;       // Fold position slew rate, rad/s
+    float pitch_speed = 0.0f; // Pitch MIT position slew rate, rad/s
+};
+
+struct four_bar
+{
+    float ground;     // Pivot centre distances, mm
+    float input;
+    float coupler;
+    float output;
+    float input_down; // Input angle relative to the ground link at DOWN, rad
+};
+
+struct fold_params
+{
+    fold_tuning tuning{};
+    float up = 0.0f;                // Fold motor angle, rad
+    float down = 0.0f;              // rad
+    float pitch_zero = 0.0f;        // Pitch encoder angle at the UP end of travel, rad
+    float pitch_down = 0.0f;        // Pitch encoder angle at DOWN, rad
+    float tolerance = 0.0f;         // rad
+    float speed_tolerance = 0.0f;   // rad/s
+    float release_tolerance = 0.0f; // rad, wider than the arrival window
+    four_bar linkage{};
+};
+
 struct gimbal_params
 {
-    mit_params fold_mit{};
+    fold_params fold{};
     uint32_t attitude_timeout_ms = 30;
     uint32_t vision_timeout_ms = 100;
     float yaw_rate_limit = 0.0f; // rad/s; positive limits are required to enable control
     float pitch_rate_limit = 0.0f;
-    float pitch_min = 0.0f; // rad; min < max is required
-    float pitch_max = 0.0f;
+    float pitch_motor_min = 0.0f; // mechanical soft stops in encoder radians
+    float pitch_motor_max = 0.0f;
+    float pitch_direction = 1.0f; // motor displacement per radian of increasing IMU roll
     float acquire_angle = 1.5707963f; // rad, wrapped yaw acquisition window
     float aim_tolerance = 0.02f;      // rad
 };

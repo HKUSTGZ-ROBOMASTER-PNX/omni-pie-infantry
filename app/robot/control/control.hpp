@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "attitude.hpp"
 #include "motor.hpp"
 #include "remoter.hpp"
@@ -10,7 +9,6 @@
 
 #include <cstdint>
 #include <limits>
-#include <optional>
 
 namespace robot
 {
@@ -85,7 +83,7 @@ namespace robot
             // Per-frame displacements, rad; the producer must not replay cached mouse input.
             float yaw_delta = 0.0f;
             float pitch_delta = 0.0f;
-            bool fold_requested = false; // fn1 toggles fold/expand request.
+            bool fold_requested = false; // true requests DOWN, false requests UP
             bool aim_rune = false; // F toggle request; rune aiming is not implemented yet.
             float yaw_target = 0.0f; // continuous world yaw, rad; used in turn mode
         };
@@ -151,38 +149,10 @@ namespace robot
             virtual void reset(const axis_feedback& feedback) = 0;
         };
 
-        class controller
-        {
-        public:
-            // Non-owning references; each axis controller must outlive this controller.
-            controller(axis_control& yaw, axis_control& pitch, const cfg::gimbal_params& config);
-
-            // Caller supplies finite positive dt_s; this module owns IMU/vision freshness.
-            result update(const command& command, const imu::attitude::state& attitude,
-                const vision::target& vision, const feedback& feedback, uint32_t now_ms, float dt_s);
-            void reset(const imu::attitude::state& attitude, const feedback& motors);
-
-        private:
-            cfg::gimbal_params config_;
-            axis_control& yaw_;
-            axis_control& pitch_;
-            axis_ref yaw_ref_{};
-            axis_ref pitch_ref_{};
-            gimbal::mode mode_ = gimbal::mode::off;
-        };
-
         // MIT references are already in motor coordinates.
         class mit_axis final : public axis_control
         {
         public:
-            // Reject invalid debugger writes while retaining the previous gains.
-            void tune(float kp, float kd)
-            {
-                if (kp >= 0.0f && kp <= 500.0f && kd > 0.0f && kd <= 5.0f)
-                {
-                    params_ = {kp, kd};
-                }
-            }
             explicit mit_axis(cfg::mit_params params) : params_(params)
             {
             }
@@ -197,21 +167,66 @@ namespace robot
             cfg::mit_params params_;
         };
 
+        class controller
+        {
+        public:
+            // Non-owning references; each axis controller must outlive this controller.
+            controller(axis_control& yaw, axis_control& pitch, const cfg::gimbal_params& config);
+
+            // Caller supplies finite positive dt_s; this module owns IMU/vision freshness.
+            result update(const command& command, const imu::attitude::state& attitude,
+                const vision::target& vision, const feedback& feedback, uint32_t now_ms, float dt_s);
+            void reset(const imu::attitude::state& attitude, const feedback& motors);
+            void set_fold_tuning(const cfg::fold_tuning& tuning);
+
+        private:
+            enum class fold_phase : uint8_t
+            {
+                idle,   // first sample after reset
+                locked, // Fold feedback lost
+                moving,
+                up,
+                down,
+            };
+
+            motor_command update_fold(bool requested, const motor_feedback& fold, float dt_s);
+            float pitch_during_fold(float position) const;
+
+            cfg::gimbal_params config_;
+            axis_control& yaw_;
+            axis_control& pitch_;
+            float linkage_up_;
+            float linkage_down_;
+            fold_phase phase_ = fold_phase::idle;
+            bool last_fold_request_ = false;
+            float fold_ref_ = 0.0f;
+            float pitch_hold_ref_ = 0.0f;
+            axis_ref yaw_ref_{};
+            axis_ref pitch_ref_{};
+            gimbal::mode mode_ = gimbal::mode::off;
+        };
+
         class pid_axis final : public axis_control
         {
         public:
             explicit pid_axis(const cfg::axis_params& config);
 
+            struct signals
+            {
+                float pos_ref;
+                float pos_fdb;
+                float vel_ref;
+                float vel_fdb;
+            };
+
+            signals read_signals() const noexcept
+            {
+                return {pos_.ref, pos_.fdb, vel_.ref, vel_.fdb};
+            }
+
             motor_command update(
                 const axis_ref& ref, const axis_feedback& feedback, float dt_s) override;
             void reset(const axis_feedback& feedback) override;
-            void seed_torque(float torque);
-            float target_velocity() const noexcept { return vel_.ref; }
-            void set_max_velocity(float speed)
-            {
-                config_.max_speed = speed;
-                pos_.max_out = speed;
-            }
             void set_pid_params(
                 const cfg::pid_params& position, const cfg::pid_params& velocity) noexcept;
 
@@ -432,7 +447,6 @@ namespace robot
         vision::feedback vision_feedback{};
         gimbal::feedback gimbal{};
         shooter::feedback shooter{};
-        std::optional<gimbal::axis_ref> fold_target{};
     };
 
     struct gimbal_output
@@ -441,10 +455,6 @@ namespace robot
         shooter::output shooter{};
         gimbal::status aim{};
         bool fold_requested = false;
-        float pitch_target_roll = 0.0f; // selected attitude reference, rad
-        bool pitch_pid_active = false; // speed samples are valid only in this mode
-        float pitch_target_velocity = 0.0f; // limited speed-loop reference, rad/s
-        float pitch_actual_velocity = 0.0f; // IMU Euler roll rate used by the PID, rad/s
     };
 
     struct chassis_input
@@ -461,19 +471,14 @@ namespace robot
     class gimbal_control
     {
     public:
-        gimbal_control(gimbal::axis_control& yaw, gimbal::axis_control& pitch,
-            const cfg::control_params& config);
+        // The task owns the gimbal and its axes for the lifetime of this controller.
+        gimbal_control(gimbal::controller& gimbal, const cfg::control_params& config);
 
         gimbal_output update(const gimbal_input& input);
         void reset(const gimbal_input& input);
 
     private:
-        gimbal::controller gimbal_;
-        gimbal::mit_axis fold_;
-        gimbal::mit_axis pitch_hold_;
-        gimbal::pid_axis pitch_manual_pid_;
-        bool pitch_pid_active_ = false;
-        float pitch_manual_max_velocity_ = 2.0f;
+        gimbal::controller& gimbal_;
         shooter::controller shooter_;
         cfg::control_params config_;
         uint32_t session_ = 0;
@@ -481,21 +486,6 @@ namespace robot
         float mouse_yaw_ = 0.0f;
         float mouse_pitch_ = 0.0f;
         bool active_ = false;
-        bool fold_sample_valid_ = false;
-        bool fold_open_ = false;
-        bool fold_request_offset_ = false;
-        bool fold_moving_ = false;
-        float fold_previous_ = 0.0f;
-        float fold_position_ = 0.0f;
-        float fold_reference_ = 0.0f;
-        float pitch_level_reference_ = 0.0f;
-        bool pitch_level_active_ = false;
-        bool pitch_manual_active_ = false;
-        float pitch_manual_roll_target_ = 0.0f;
-        float pitch_level_speed_ = 1.0f;
-        float fold_speed_ = 1.0f;
-        float pitch_max_lead_ = 0.05f;
-        float pitch_gravity_torque_ = 0.0f;
     };
 
     class chassis_control

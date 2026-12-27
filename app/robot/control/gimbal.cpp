@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace robot
 {
@@ -14,10 +15,10 @@ constexpr float min_pitch_cos = 0.01f; // Numerical guard for Euler-rate divisio
 
 bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state& pitch)
 {
-    // Invalid sensor values would poison the reference integrators and PID history.
+    // HINT: IMU 非有限值会进入角度积分和 PID 历史。
     if (!std::isfinite(attitude.total_yaw) || !std::isfinite(attitude.pitch) ||
-        !std::isfinite(attitude.roll) || !std::isfinite(attitude.gyro.y) ||
-        !std::isfinite(attitude.gyro.z))
+        !std::isfinite(attitude.roll) || !std::isfinite(attitude.gyro.x) ||
+        !std::isfinite(attitude.gyro.y) || !std::isfinite(attitude.gyro.z))
     {
         return false;
     }
@@ -25,7 +26,7 @@ bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state
     const float sin_roll = std::sin(attitude.roll);
     const float cos_roll = std::cos(attitude.roll);
     const float cos_pitch = std::cos(attitude.pitch);
-    // Euler yaw rate is singular at vertical pitch; division is unusable there.
+    // HINT: ZYX 欧拉角接近俯仰奇点时无法用 cos(pitch) 换算角速度。
     if (std::abs(attitude.pitch) >= math::pi / 2.0f || cos_pitch < min_pitch_cos)
     {
         return false;
@@ -35,7 +36,8 @@ bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state
     // The caller supplies attitude and gyro in the same body-to-world convention.
     yaw = {attitude.total_yaw,
         (sin_roll * attitude.gyro.y + cos_roll * attitude.gyro.z) / cos_pitch};
-    pitch = {attitude.pitch, cos_roll * attitude.gyro.y - sin_roll * attitude.gyro.z};
+    // The physical Pitch joint rotates about IMU X. For ZYX, roll_dot = wx + sin(pitch)*yaw_dot.
+    pitch = {attitude.roll, attitude.gyro.x + std::sin(attitude.pitch) * yaw.vel};
     return std::isfinite(yaw.vel) && std::isfinite(pitch.vel);
 }
 
@@ -44,13 +46,21 @@ axis_feedback axis_sample(const axis_state& attitude, const motor_feedback& moto
     return {attitude, {motor.fdb.position, motor.fdb.velocity}};
 }
 
-void limit(axis_ref& ref, float minimum, float maximum)
+bool limit_pitch(axis_ref& ref, const axis_feedback& sample, const cfg::gimbal_params& config)
 {
+    // HINT: 用编码器剩余行程确定当前车身姿态下允许的 IMU 目标范围。
+    const float motor = sample.motor.pos;
+    const float roll = sample.attitude.pos;
+    const float a = roll + config.pitch_direction * (config.pitch_motor_min - motor);
+    const float b = roll + config.pitch_direction * (config.pitch_motor_max - motor);
+    const float minimum = std::min(a, b);
+    const float maximum = std::max(a, b);
     const float position = std::clamp(ref.pos, minimum, maximum);
-    // Stop outward feedforward at the pitch stop, not just its position target.
-    if (position != ref.pos || 
-        (position <= minimum && ref.vel < 0.0f) ||
-        (position >= maximum && ref.vel > 0.0f))//越界和恰好在边界仍往外
+    const bool reachable =
+        position == ref.pos && motor >= config.pitch_motor_min && motor <= config.pitch_motor_max;
+    // HINT: 到达边界时同时清除向外的前馈。
+    if (position != ref.pos || (position <= minimum && ref.vel < 0.0f) ||
+        (position >= maximum && ref.vel > 0.0f))
     {
         ref.vel = 0.0f;
         ref.acc = 0.0f;
@@ -58,12 +68,46 @@ void limit(axis_ref& ref, float minimum, float maximum)
     ref.pos = position;
     ref.min_pos = minimum;
     ref.max_pos = maximum;
+    return reachable;
+}
+
+float ramp(float reference, float target, float step)
+{
+    // HINT: 四杆无解时保留无效目标，不能让暂停或限速把它变成有效指令。
+    if (!std::isfinite(target))
+    {
+        return target;
+    }
+    // HINT: 调速为零时暂停斜坡，负数或非有限步长不能作为 clamp 边界。
+    if (!std::isfinite(step) || step <= 0.0f)
+    {
+        return reference;
+    }
+    return reference + std::clamp(target - reference, -step, step);
+}
+
+float linkage_angle(const cfg::fold_params& fold, float position)
+{
+    const auto& bar = fold.linkage;
+    const float input = bar.input_down + (position - fold.down);
+    const float x = bar.input * std::cos(input) - bar.ground;
+    const float y = bar.input * std::sin(input);
+    const float distance_sq = x * x + y * y;
+    const float numerator = bar.output * bar.output + distance_sq - bar.coupler * bar.coupler;
+    const float denominator = 2.0f * bar.output * std::sqrt(distance_sq);
+    // HINT: 无交点或对角线退化时，交给现有 MIT 目标校验拒绝这次输出。
+    if (!(denominator > 0.0f && std::abs(numerator) <= denominator))
+    {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+    // 两圆交点中，实车装配对应从对角线顺时针转到输出杆的解。
+    return std::atan2(y, x) - std::acos(numerator / denominator);
 }
 
 bool valid(const motor_command& command)
 {
     const auto& value = command.cmd;
-    // An injected control law is a separate boundary; reject invalid actuator data.
+    // HINT: 可替换的轴控制器可能返回无效电机指令。
     switch (command.mode)
     {
         case motor::mode::current:
@@ -86,8 +130,59 @@ bool valid(const motor_command& command)
 } // namespace
 
 controller::controller(axis_control& yaw, axis_control& pitch, const cfg::gimbal_params& config)
-    : config_(config), yaw_(yaw), pitch_(pitch)
+    : config_(config), yaw_(yaw), pitch_(pitch),
+      linkage_up_(linkage_angle(config.fold, config.fold.up)),
+      linkage_down_(linkage_angle(config.fold, config.fold.down))
 {
+}
+
+float controller::pitch_during_fold(float position) const
+{
+    const auto& fold = config_.fold;
+    // HINT: 只限制 Fold 的实测行程，靠近 UP 时输出杆会短暂反向。
+    const auto [low, high] = std::minmax(fold.up, fold.down);
+    const float angle = linkage_angle(fold, std::clamp(position, low, high));
+    // HINT: 两个端点的输出杆角度相同时，无法按转角标定 Pitch 行程。
+    if (linkage_down_ == linkage_up_)
+    {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+    const float travel = (angle - linkage_up_) / (linkage_down_ - linkage_up_);
+    return fold.pitch_zero + travel * (fold.pitch_down - fold.pitch_zero);
+}
+
+void controller::set_fold_tuning(const cfg::fold_tuning& tuning)
+{
+    config_.fold.tuning = tuning;
+}
+
+motor_command controller::update_fold(bool requested, const motor_feedback& fold, float dt_s)
+{
+    // HINT: Fold 编码器无效时不再生成位置指令。
+    if (fold.state != motor::state::online || !std::isfinite(fold.fdb.position) ||
+        !std::isfinite(fold.fdb.velocity))
+    {
+        return {};
+    }
+
+    const auto& cfg = config_.fold;
+    const float target = requested ? cfg.down : cfg.up;
+    const auto endpoint = requested ? fold_phase::down : fold_phase::up;
+    const float error = std::abs(fold.fdb.position - target);
+    // HINT: 低速只用于确认到位，保持期间用位置滞回避免速度噪声切换 Pitch 模式。
+    const bool settled =
+        phase_ == endpoint
+            ? error <= cfg.release_tolerance
+            : error <= cfg.tolerance && std::abs(fold.fdb.velocity) <= cfg.speed_tolerance;
+    const auto next = settled ? endpoint : fold_phase::moving;
+    if (phase_ != next || last_fold_request_ != requested)
+    {
+        fold_ref_ = fold.fdb.position;
+        last_fold_request_ = requested;
+        phase_ = next;
+    }
+    fold_ref_ = ramp(fold_ref_, target, cfg.tuning.speed * dt_s);
+    return mit_axis(cfg.tuning.mit).update({fold_ref_}, axis_sample({}, fold), dt_s);
 }
 
 result controller::update(const command& command, const imu::attitude::state& attitude,
@@ -95,16 +190,16 @@ result controller::update(const command& command, const imu::attitude::state& at
 {
     axis_state yaw{};
     axis_state pitch{};
+    // HINT: 无效指令不能进入目标积分。
     const bool command_valid =
         (command.mode == mode::manual || command.mode == mode::autoaim ||
             command.mode == mode::turn) &&
         std::isfinite(command.yaw_rate) && std::isfinite(command.pitch_rate) &&
         std::isfinite(command.yaw_delta) && std::isfinite(command.pitch_delta) &&
-        (command.mode != mode::turn || std::isfinite(command.yaw_target));//HINT：保护
+        (command.mode != mode::turn || std::isfinite(command.yaw_target));
     const bool motors_online =
         feedback.yaw.state == motor::state::online && feedback.pitch.state == motor::state::online;
-    // A stale/calibrating IMU or offline actuator cannot support closed-loop control.
-    // gimbal_control owns cycle-time and motor-snapshot freshness checks.
+    // HINT: 姿态过期或电机离线时停止闭环，周期和反馈时间由 gimbal_control 检查。
     if (!command_valid || !attitude.online ||
         attitude.stage != imu::attitude::phase::running ||
         now_ms - attitude.received_ms > config_.attitude_timeout_ms || !motors_online ||
@@ -114,20 +209,23 @@ result controller::update(const command& command, const imu::attitude::state& at
         return {};
     }
 
-    // Only fresh, finite targets in the acquisition window may override manual input.
+    // HINT: 视觉目标需有效、新鲜且在接管范围内。
     const bool target_valid = command.mode == mode::autoaim && vision.valid &&
                               now_ms - vision.received_ms <= config_.vision_timeout_ms &&
                               std::isfinite(vision.yaw) && std::isfinite(vision.yaw_vel) &&
                               std::isfinite(vision.yaw_acc) && std::isfinite(vision.pitch) &&
-                              std::isfinite(vision.pitch_vel) && std::isfinite(vision.pitch_acc);//HINT：保护
+                              std::isfinite(vision.pitch_vel) && std::isfinite(vision.pitch_acc);
     const float yaw_error =
         target_valid ? std::remainder(vision.yaw - yaw.pos, math::two_pi) : 0.0f;
     const bool tracking =
         target_valid && std::isfinite(yaw_error) && std::abs(yaw_error) <= config_.acquire_angle;
     const auto next_mode = tracking ? mode::autoaim : mode::manual;
-    if (next_mode != mode_)
+    const bool mode_changed = next_mode != mode_;
+    if (mode_changed)
     {
-        reset(attitude, feedback);
+        // Acquiring or losing vision must not restart the mechanical interlock.
+        yaw_ref_ = {yaw.pos};
+        yaw_.reset(axis_sample(yaw, feedback.yaw));
         mode_ = next_mode;
     }
 
@@ -135,46 +233,109 @@ result controller::update(const command& command, const imu::attitude::state& at
     {
         // Lift wrapped vision yaw onto the continuous IMU yaw branch.
         yaw_ref_ = {yaw.pos + yaw_error, vision.yaw_vel, vision.yaw_acc};
-        pitch_ref_ = {vision.pitch, vision.pitch_vel, vision.pitch_acc};
+    }
+    else if (command.mode == mode::turn)
+    {
+        // A persistent target survives skipped snapshots; never add pi on each read.
+        // Turn shares manual reference state so completion keeps this world yaw target.
+        yaw_ref_ = {command.yaw_target, 0.0f, 0.0f};
     }
     else
     {
-        if (command.mode == mode::turn)
-        {
-            // A persistent target survives skipped snapshots; never add pi on each read.
-            // Turn shares manual reference state so completion keeps this world yaw target.
-            yaw_ref_ = {command.yaw_target, 0.0f, 0.0f};
-        }
-        else
-        {
-            yaw_ref_.vel =
-                std::clamp(command.yaw_rate, -config_.yaw_rate_limit, config_.yaw_rate_limit);
-            yaw_ref_.pos += yaw_ref_.vel * dt_s + command.yaw_delta;
-            yaw_ref_.acc = 0.0f;
-        }
-        pitch_ref_.vel =
-            std::clamp(command.pitch_rate, -config_.pitch_rate_limit, config_.pitch_rate_limit);
-        pitch_ref_.pos += pitch_ref_.vel * dt_s + command.pitch_delta;
-        pitch_ref_.acc = 0.0f;
+        yaw_ref_.vel =
+            std::clamp(command.yaw_rate, -config_.yaw_rate_limit, config_.yaw_rate_limit);
+        yaw_ref_.pos += yaw_ref_.vel * dt_s + command.yaw_delta;
+        yaw_ref_.acc = 0.0f;
     }
-    limit(pitch_ref_, config_.pitch_min, config_.pitch_max);
 
     result output{};
     output.command.yaw = yaw_.update(yaw_ref_, axis_sample(yaw, feedback.yaw), dt_s);
-    output.command.pitch = pitch_.update(pitch_ref_, axis_sample(pitch, feedback.pitch), dt_s);
-    // A failed axis invalidates this cycle's aim status and both axis outputs.
-    if (!valid(output.command.yaw) || !valid(output.command.pitch))
+    if (!valid(output.command.yaw))
     {
         reset(attitude, feedback);
         return {};
     }
 
-    const bool reachable =
-        tracking && vision.pitch >= config_.pitch_min && vision.pitch <= config_.pitch_max;
+    const float motor_pos = feedback.pitch.fdb.position;
+    // HINT: 编码器无效时不能判断机械限位或初始化 MIT 目标，Yaw 独立运行。
+    if (!std::isfinite(motor_pos) || !std::isfinite(feedback.pitch.fdb.velocity))
+    {
+        phase_ = fold_phase::idle;
+        return output;
+    }
+
+    const auto previous_phase = phase_;
+    output.command.fold = update_fold(command.fold_requested, feedback.fold, dt_s);
+    // HINT: Fold 离线或 MIT 指令被拒绝时，锁存 Pitch 位置。
+    if (output.command.fold.mode == motor::mode::relax)
+    {
+        phase_ = fold_phase::locked;
+    }
+
+    const auto sample = axis_sample(pitch, feedback.pitch);
+    bool reachable = false;
+    if (phase_ == fold_phase::up)
+    {
+        if (previous_phase != fold_phase::up || mode_changed)
+        {
+            pitch_ref_ = {pitch.pos};
+            pitch_.reset(sample);
+        }
+        if (tracking)
+        {
+            pitch_ref_ = {vision.pitch, vision.pitch_vel, vision.pitch_acc};
+        }
+        else
+        {
+            // 手动摇杆只移动角度目标，速度环给定由位置环产生。
+            const float rate =
+                std::clamp(command.pitch_rate, -config_.pitch_rate_limit, config_.pitch_rate_limit);
+            pitch_ref_ = {pitch_ref_.pos + rate * dt_s + command.pitch_delta};
+        }
+        reachable = limit_pitch(pitch_ref_, sample, config_);
+        output.command.pitch = pitch_.update(pitch_ref_, sample, dt_s);
+
+        // HINT: 即使目标已限幅，积分或前馈仍可能向机械限位外施力。
+        auto& cmd = output.command.pitch.cmd;
+        const float effort = output.command.pitch.mode == motor::mode::current
+                                 ? static_cast<float>(cmd.current)
+                                 : cmd.torque;
+        if ((motor_pos <= config_.pitch_motor_min && effort < 0.0f) ||
+            (motor_pos >= config_.pitch_motor_max && effort > 0.0f))
+        {
+            cmd.torque = 0.0f;
+            cmd.current = 0;
+            // pitch_.reset(sample);
+        }
+    }
+    else
+    {
+        const auto& fold = config_.fold;
+        if (previous_phase != phase_)
+        {
+            pitch_hold_ref_ = motor_pos;
+        }
+        if (phase_ != fold_phase::locked)
+        {
+            const float target = phase_ == fold_phase::down
+                                     ? fold.pitch_down
+                                     : pitch_during_fold(feedback.fold.fdb.position);
+            pitch_hold_ref_ = ramp(pitch_hold_ref_, target, fold.tuning.pitch_speed * dt_s);
+        }
+        output.command.pitch =
+            mit_axis(fold.tuning.pitch_hold).update({pitch_hold_ref_}, sample, dt_s);
+    }
+
+    if (!valid(output.command.pitch))
+    {
+        reset(attitude, feedback);
+        return {};
+    }
+
     output.state.ready = true;
-    output.state.aimed = reachable && std::abs(yaw_error) <= config_.aim_tolerance &&
+    output.state.aimed = tracking && reachable && std::abs(yaw_error) <= config_.aim_tolerance &&
                          std::abs(vision.pitch - pitch.pos) <= config_.aim_tolerance;
-    output.state.fire_allowed = reachable && vision.fire;
+    output.state.fire_allowed = tracking && reachable && vision.fire;
     return output;
 }
 
@@ -193,6 +354,7 @@ void controller::reset(const imu::attitude::state& attitude, const feedback& mot
     yaw_.reset(axis_sample(yaw, motors.yaw));
     pitch_.reset(axis_sample(pitch, motors.pitch));
     mode_ = mode::off;
+    phase_ = fold_phase::idle;
 }
 } // namespace gimbal
 } // namespace robot
