@@ -9,9 +9,16 @@
 #include "main.h"
 #include "tx_api.h"
 
+#if DEBUG_ID_PITCH
+#include <algorithm>
+
+volatile float pitch_torque_cmd = 0.0f;
+extern volatile float pitch_gyro;
+#endif
+
 #if ENABLE_ACQUISITION
 #include "acquisition.hpp"
-static_assert(acquisition::channel_count == 2U, "Gimbal acquisition records two IMU channels");
+static_assert(acquisition::channel_count == 2U, "Gimbal acquisition records two channels");
 #endif
 
 #if DEBUG_TUNE
@@ -209,7 +216,7 @@ void gimbal_thread_entry(ULONG)
         input.shooter.fric_left = read_motor(fric_left);
         input.shooter.fric_right = read_motor(fric_right);
         input.shooter.trigger = read_motor(trigger);
-#if ENABLE_ACQUISITION
+#if ENABLE_ACQUISITION && !DEBUG_ID_PITCH
         acquisition::record({input.attitude.temperature, input.attitude.gyro.z});
 #endif
         input.now_ms = HAL_GetTick();
@@ -218,6 +225,20 @@ void gimbal_thread_entry(ULONG)
 
         auto output = control.update(input);
         select_motor_test(output);
+#if DEBUG_ID_PITCH
+        // HINT: Sample after all command overrides and enforce the motor's actual torque range.
+        auto& pitch_command = output.gimbal.pitch;
+        if (pitch_command.mode == motor::mode::torque)
+        {
+            pitch_command.cmd.torque =
+                std::clamp(pitch_command.cmd.torque, -cfg::dm_torque_limit, cfg::dm_torque_limit);
+        }
+        pitch_torque_cmd =
+            pitch_command.mode == motor::mode::relax ? 0.0f : pitch_command.cmd.torque;
+#if ENABLE_ACQUISITION
+        acquisition::record({pitch_torque_cmd, pitch_gyro});
+#endif
+#endif
         apply(fric_left, output.shooter.fric_left);
         apply(fric_right, output.shooter.fric_right);
         apply(trigger, output.shooter.trigger);

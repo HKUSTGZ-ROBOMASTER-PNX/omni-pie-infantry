@@ -29,7 +29,7 @@ struct shooter_params
     // Zero fric_speed disables the shooter; zero trigger_speed allows friction-only operation.
     float fric_speed = 0.0f; // rad/s, left positive and right negative
     float fric_ready_ratio = 0.95f;
-    float trigger_speed = 0.0f; // rad/s
+    float trigger_speed = 0.0f; // Signed forward-feed speed, output-shaft rad/s
     float fric_drop = 6.0f;     // rad/s below either wheel's peak during the current feed
     float heat_per_shot = 10.0f;
     float heat_margin = 0.0f;

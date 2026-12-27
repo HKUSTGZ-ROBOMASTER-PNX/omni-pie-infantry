@@ -86,6 +86,14 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
    再用小幅摇杆输入检查跟踪和回稳。将 Pitch 位置环全部置零后，手动摇杆无法驱动速度环。
    调试值重启后丢失，将确认的参数写回 `cfg::pitch_axis` 和 `cfg::fold.tuning`。
 
+### Pitch 位置激励
+
+通过 CMake 选项 `DEBUG_ID_PITCH=ON` 编译，参数和使用说明见
+[`tools/identification`](../tools/identification/README.md)。
+该模块通过位置参考激励 Pitch，保留双环和重力补偿，使用现有 DAP 工具采集 `pitch_torque_cmd`、
+`pitch_gyro`，不添加通信或自动辨识。`h723_pitch_id` preset 同时启用 acquisition，
+通过现有 `record` 接口按 Torque input、角速度 output 的顺序记录双通道。
+
 ### PNX Studio 高速采集
 
 用 `cmake --preset h723_acquisition` 和 `cmake --build --preset h723_acquisition` 构建采集固件。
@@ -190,7 +198,7 @@ R 会清除进入换头前的小陀螺状态；换头期间的新 R 不排队。
 
 自动状态启动一发必须同时满足视觉目标新鲜且可达、`mode == 2`（映射为 `vision.fire`）、
 Yaw/Pitch 误差均不超过 0.01 rad、摩擦轮到速和热量余量。摩擦轮目标为左 +600、右 -600 rad/s，
-拨弹目标为输出轴 +4 rad/s；参数集中在 `cfg::shooter`，瞄准误差范围由 `cfg::gimbal.aim_tolerance` 配置。
+拨弹目标为输出轴 -4 rad/s（当前机构的进弹方向）；参数集中在 `cfg::shooter`，瞄准误差范围由 `cfg::gimbal.aim_tolerance` 配置。
 
 一发开始时记录两轮实际速度的绝对值，随后分别维护峰值。任一轮相对本次峰值掉速达到
 `fric_drop`（当前 6 rad/s）即结束这一发，检测到掉速的本周期拨弹输出为零；下周期重新满足启动条件

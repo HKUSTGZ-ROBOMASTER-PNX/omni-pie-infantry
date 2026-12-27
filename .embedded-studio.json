@@ -3,7 +3,7 @@
     "mode": "attach",
     "mock": false,
     "chip": "STM32H723VG",
-    "elf": "build/h723_mc02/embedded_framework.elf",
+    "elf": "build/h723_pitch_id/embedded_framework.elf",
     "probe": "auto",
     "speedKHz": 1000,
     "protocol": "swd",
@@ -291,6 +291,10 @@
           },
           {
             "key": "pitch_spd_tuning.max_iout",
+            "enabled": true
+          },
+          {
+            "key": "pitch_id_run",
             "enabled": true
           }
         ]

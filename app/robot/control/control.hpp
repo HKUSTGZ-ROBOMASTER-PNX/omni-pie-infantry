@@ -8,6 +8,10 @@
 #include "configs/config_types.hpp"
 #include "configs/build_config.hpp"
 
+#if DEBUG_ID_PITCH
+#include "../../../tools/identification/pitch.hpp"
+#endif
+
 #include <cstdint>
 #include <limits>
 
@@ -205,6 +209,10 @@ namespace robot
             float pitch_hold_ref_ = 0.0f;
             axis_ref yaw_ref_{};
             axis_ref pitch_ref_{};
+#if DEBUG_ID_PITCH
+            identification::pitch_experiment pitch_experiment_{};
+            float pitch_id_center_ = 0.0f;
+#endif
 #if DEBUG_SINGLE_AXIS
             float pitch_wave_phase_ = 0.0f;
             float pitch_wave_center_ = 0.0f;

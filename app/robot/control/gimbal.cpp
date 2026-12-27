@@ -5,6 +5,12 @@
 #include <cmath>
 #include <limits>
 
+#if DEBUG_ID_PITCH
+// DAP writes the request. The Gimbal thread owns experiment state and samples.
+volatile bool pitch_id_run = false;
+volatile float pitch_gyro = 0.0f;
+#endif
+
 #if DEBUG_SINGLE_AXIS
 #include "../../../tools/wave/sine.hpp"
 
@@ -22,6 +28,9 @@ constexpr float min_pitch_cos = 0.01f; // Numerical guard for Euler-rate divisio
 
 bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state& pitch)
 {
+#if DEBUG_ID_PITCH
+    pitch_gyro = std::numeric_limits<float>::quiet_NaN();
+#endif
     // HINT: IMU 非有限值会进入角度积分和 PID 历史。
     if (!std::isfinite(attitude.total_yaw) || !std::isfinite(attitude.pitch) ||
         !std::isfinite(attitude.roll) || !std::isfinite(attitude.gyro.x) ||
@@ -45,6 +54,9 @@ bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state
         (sin_roll * attitude.gyro.y + cos_roll * attitude.gyro.z) / cos_pitch};
     // The physical Pitch joint rotates about IMU X. For ZYX, roll_dot = wx + sin(pitch)*yaw_dot.
     pitch = {attitude.roll, attitude.gyro.x + std::sin(attitude.pitch) * yaw.vel};
+#if DEBUG_ID_PITCH
+    pitch_gyro = pitch.vel;
+#endif
     return std::isfinite(yaw.vel) && std::isfinite(pitch.vel);
 }
 
@@ -267,6 +279,9 @@ result controller::update(const command& command, const imu::attitude::state& at
     // HINT: 编码器无效时不能判断机械限位或初始化 MIT 目标，Yaw 独立运行。
     if (!std::isfinite(motor_pos) || !std::isfinite(feedback.pitch.fdb.velocity))
     {
+#if DEBUG_ID_PITCH
+        pitch_experiment_.cancel();
+#endif
         phase_ = fold_phase::idle;
         return output;
     }
@@ -310,6 +325,30 @@ result controller::update(const command& command, const imu::attitude::state& at
         pitch_wave_phase_ =
             std::remainder(pitch_wave_phase_ + math::two_pi * frequency * dt_s, math::two_pi);
 #endif
+#if DEBUG_ID_PITCH
+        const auto experiment = pitch_experiment_.update(pitch_id_run, motor_pos, sample.motor.vel,
+            config_.pitch_motor_min, config_.pitch_motor_max, dt_s);
+        if (experiment.state != identification::pitch_experiment::phase::idle)
+        {
+            // Preserve the normal IMU coordinate system while holding an encoder position.
+            pitch_ref_ =
+                {pitch.pos + config_.pitch_direction * (experiment.hold_position - motor_pos)};
+        }
+        if (experiment.state == identification::pitch_experiment::phase::exciting)
+        {
+            if (experiment.reset_pid)
+            {
+                pitch_id_center_ = pitch_ref_.pos;
+            }
+            pitch_ref_ = {pitch_id_center_ + experiment.reference.position,
+                experiment.reference.velocity, experiment.reference.acceleration};
+        }
+        if (experiment.reset_pid)
+        {
+            // HINT: Discard integral history when entering or leaving the experiment reference.
+            pitch_.reset(sample);
+        }
+#endif
         reachable = limit_pitch(pitch_ref_, sample, config_);
         output.command.pitch = pitch_.update(pitch_ref_, sample, dt_s);
 
@@ -328,6 +367,9 @@ result controller::update(const command& command, const imu::attitude::state& at
     }
     else
     {
+#if DEBUG_ID_PITCH
+        pitch_experiment_.cancel();
+#endif
         const auto& fold = config_.fold;
         if (previous_phase != phase_)
         {
@@ -360,6 +402,9 @@ result controller::update(const command& command, const imu::attitude::state& at
 
 void controller::reset(const imu::attitude::state& attitude, const feedback& motors)
 {
+#if DEBUG_ID_PITCH
+    pitch_experiment_.cancel();
+#endif
     axis_state yaw{};
     axis_state pitch{};
     // Fault recovery must seed finite history even when the IMU caused the fault.

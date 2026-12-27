@@ -9,6 +9,16 @@
 #ifndef DEBUG_SINGLE_AXIS
 #define DEBUG_SINGLE_AXIS 0
 #endif
+
+#ifndef DEBUG_ID_PITCH
+#define DEBUG_ID_PITCH 0
+#endif
+
+#if DEBUG_ID_PITCH && DEBUG_SINGLE_AXIS
+// HINT: Fixed-frequency sine and identification excitation cannot own Pitch together.
+#error "Pitch sine reference and identification must be enabled separately"
+#endif
+
 #define ROBOT_ENABLE_UI 0
 #define ROBOT_ENABLE_VISION 1
 
