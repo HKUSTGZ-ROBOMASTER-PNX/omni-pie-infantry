@@ -81,6 +81,15 @@ struct fold_tuning
     float pitch_speed = 0.0f; // Pitch MIT position slew rate, rad/s
 };
 
+struct four_bar
+{
+    float ground;     // Pivot centre distances, mm
+    float input;
+    float coupler;
+    float output;
+    float input_down; // Input angle relative to the ground link at DOWN, rad
+};
+
 struct fold_params
 {
     fold_tuning tuning{};
@@ -91,6 +100,7 @@ struct fold_params
     float tolerance = 0.0f;         // rad
     float speed_tolerance = 0.0f;   // rad/s
     float release_tolerance = 0.0f; // rad, wider than the arrival window
+    four_bar linkage{};
 };
 
 struct gimbal_params

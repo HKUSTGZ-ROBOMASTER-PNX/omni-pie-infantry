@@ -85,17 +85,17 @@ inline constexpr remote_params remote = []
     remote_params value{};
     value.vx = 2.0f; // m/s
     value.vy = 2.0f; // m/s
-    value.pitch_rate = 2.0f; // rad/s
+    value.pitch_rate = 4.0f; // rad/s
     return value;
 }();
 
 // dev/infantry calibration. Verify damping with the corrected MIT Kd encoding.
 inline constexpr fold_params fold{
     {
-        {20.0f, 0.5f}, // Fold MIT kp, kd
-        {50.0f, 0.5f}, // Pitch hold MIT kp, kd
-        1.0f,          // Fold slew rate, rad/s
-        1.0f,          // Pitch MIT slew rate, rad/s
+        {20.0f, 1.0f},  // Fold MIT kp, kd
+        {100.0f, 1.5f}, // Pitch hold MIT kp, kd
+        5.0f,           // Fold slew rate, rad/s
+        7.0f,           // Pitch MIT slew rate, rad/s
     },
     -1.977f,  // up, rad
     0.0f,     // down, rad
@@ -104,6 +104,7 @@ inline constexpr fold_params fold{
     0.03f,    // tolerance, rad
     0.2f,     // speed_tolerance, rad/s
     0.05f,    // release_tolerance, rad
+    {59.690f, 62.0f, 44.28f, 101.882f, 3.116428207f}, // Four-bar fit from three level poses
 };
 inline constexpr gimbal_params gimbal = []
 {
@@ -123,10 +124,10 @@ static_assert(gimbal.pitch_motor_min < gimbal.pitch_motor_max);
 inline constexpr shooter_params shooter{};
 inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::mode::torque, 0.0f,
     yaw_cmd_limit};
-// Initial commissioning gains only. Position Kp is in 1/s, velocity Kp in N m/(rad/s).
+// dev/infantry UP cascade. pid_axis scales Ki and Kd with the actual sample period.
 inline constexpr axis_params pitch_axis{
-    {3.0f, 0.0f, 0.0f, 0.0f}, {0.2f, 0.0f, 0.0f, 0.0f}, {}, motor::mode::torque,
-    gimbal.pitch_rate_limit, 0.5f, gimbal.pitch_direction};
+    {18.0f, 0.0f, 0.6f, 0.0f}, {1.0f, 1.0f, 0.0f, 2.0f}, {}, motor::mode::torque,
+    gimbal.pitch_rate_limit, 3.0f, gimbal.pitch_direction};
 
 inline constexpr control_params control{remote, gimbal, shooter, chassis, 0.02f};
 inline constexpr thread_params gimbal_thread{4096, 4, 1};

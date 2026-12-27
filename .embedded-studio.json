@@ -1,0 +1,71 @@
+{
+  "connection": {
+    "chip": "STM32H723VG",
+    "elf": "build/h723_mc02/embedded_framework.elf",
+    "mode": "attach",
+    "flash": false,
+    "speedKHz": 1000,
+    "protocol": "swd",
+    "probe": "auto"
+  },
+  "plots": {
+    "plot-my5884ua": {
+      "linked": true,
+      "layout": {
+        "type": "leaf",
+        "pane": "pmy5884ua0"
+      },
+      "panes": {
+        "pmy5884ua0": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "debug_stack[0]",
+              "label": "debug_stack[0]",
+              "color": "var(--plot-1)",
+              "hidden": false
+            }
+          ]
+        }
+      }
+    }
+  },
+  "watch": {
+    "groups": [
+      {
+        "id": "gmy58enbg1",
+        "name": "监视",
+        "enabled": true,
+        "collapsed": false,
+        "items": [
+          {
+            "key": "robot::debug::debug_yaw.position_pid.kp",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.position_pid.ki",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.position_pid.kd",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.velocity_pid.kp",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.velocity_pid.ki",
+            "enabled": true
+          },
+          {
+            "key": "robot::debug::debug_yaw.velocity_pid.kd",
+            "enabled": true
+          }
+        ]
+      }
+    ],
+    "active": "gmy58enbg1"
+  }
+}

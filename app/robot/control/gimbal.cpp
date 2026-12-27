@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace robot
 {
@@ -72,6 +73,11 @@ bool limit_pitch(axis_ref& ref, const axis_feedback& sample, const cfg::gimbal_p
 
 float ramp(float reference, float target, float step)
 {
+    // HINT: 四杆无解时保留无效目标，不能让暂停或限速把它变成有效指令。
+    if (!std::isfinite(target))
+    {
+        return target;
+    }
     // HINT: 调速为零时暂停斜坡，负数或非有限步长不能作为 clamp 边界。
     if (!std::isfinite(step) || step <= 0.0f)
     {
@@ -80,12 +86,22 @@ float ramp(float reference, float target, float step)
     return reference + std::clamp(target - reference, -step, step);
 }
 
-float pitch_during_fold(const cfg::fold_params& fold, float fold_position)
+float linkage_angle(const cfg::fold_params& fold, float position)
 {
-    // HINT: Fold 编码器越过端点时，Pitch 目标不再向外延伸。
-    const float progress =
-        std::clamp((fold_position - fold.up) / (fold.down - fold.up), 0.0f, 1.0f);
-    return fold.pitch_zero + progress * (fold.pitch_down - fold.pitch_zero);
+    const auto& bar = fold.linkage;
+    const float input = bar.input_down + (position - fold.down);
+    const float x = bar.input * std::cos(input) - bar.ground;
+    const float y = bar.input * std::sin(input);
+    const float distance_sq = x * x + y * y;
+    const float numerator = bar.output * bar.output + distance_sq - bar.coupler * bar.coupler;
+    const float denominator = 2.0f * bar.output * std::sqrt(distance_sq);
+    // HINT: 无交点或对角线退化时，交给现有 MIT 目标校验拒绝这次输出。
+    if (!(denominator > 0.0f && std::abs(numerator) <= denominator))
+    {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+    // 两圆交点中，实车装配对应从对角线顺时针转到输出杆的解。
+    return std::atan2(y, x) - std::acos(numerator / denominator);
 }
 
 bool valid(const motor_command& command)
@@ -114,8 +130,25 @@ bool valid(const motor_command& command)
 } // namespace
 
 controller::controller(axis_control& yaw, axis_control& pitch, const cfg::gimbal_params& config)
-    : config_(config), yaw_(yaw), pitch_(pitch)
+    : config_(config), yaw_(yaw), pitch_(pitch),
+      linkage_up_(linkage_angle(config.fold, config.fold.up)),
+      linkage_down_(linkage_angle(config.fold, config.fold.down))
 {
+}
+
+float controller::pitch_during_fold(float position) const
+{
+    const auto& fold = config_.fold;
+    // HINT: 只限制 Fold 的实测行程，靠近 UP 时输出杆会短暂反向。
+    const auto [low, high] = std::minmax(fold.up, fold.down);
+    const float angle = linkage_angle(fold, std::clamp(position, low, high));
+    // HINT: 两个端点的输出杆角度相同时，无法按转角标定 Pitch 行程。
+    if (linkage_down_ == linkage_up_)
+    {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
+    const float travel = (angle - linkage_up_) / (linkage_down_ - linkage_up_);
+    return fold.pitch_zero + travel * (fold.pitch_down - fold.pitch_zero);
 }
 
 void controller::set_fold_tuning(const cfg::fold_tuning& tuning)
@@ -254,10 +287,10 @@ result controller::update(const command& command, const imu::attitude::state& at
         }
         else
         {
-            pitch_ref_.vel =
+            // 手动摇杆只移动角度目标，速度环给定由位置环产生。
+            const float rate =
                 std::clamp(command.pitch_rate, -config_.pitch_rate_limit, config_.pitch_rate_limit);
-            pitch_ref_.pos += pitch_ref_.vel * dt_s + command.pitch_delta;
-            pitch_ref_.acc = 0.0f;
+            pitch_ref_ = {pitch_ref_.pos + rate * dt_s + command.pitch_delta};
         }
         reachable = limit_pitch(pitch_ref_, sample, config_);
         output.command.pitch = pitch_.update(pitch_ref_, sample, dt_s);
@@ -272,7 +305,7 @@ result controller::update(const command& command, const imu::attitude::state& at
         {
             cmd.torque = 0.0f;
             cmd.current = 0;
-            pitch_.reset(sample);
+            // pitch_.reset(sample);
         }
     }
     else
@@ -286,7 +319,7 @@ result controller::update(const command& command, const imu::attitude::state& at
         {
             const float target = phase_ == fold_phase::down
                                      ? fold.pitch_down
-                                     : pitch_during_fold(fold, feedback.fold.fdb.position);
+                                     : pitch_during_fold(feedback.fold.fdb.position);
             pitch_hold_ref_ = ramp(pitch_hold_ref_, target, fold.tuning.pitch_speed * dt_s);
         }
         output.command.pitch =

@@ -36,7 +36,8 @@ referee::read() ─────────────────────�
 - 所有电机结果均为 `motor_command`，包含模式和命令值，默认 `relax`，不包含上下板协议。
   Yaw 和展开到位后的 Pitch 使用 `pid_axis` 输出力矩。Pitch 外环跟踪 IMU X 轴的
   `roll`，内环跟踪 `roll_dot = gyro.x + sin(pitch) * yaw_dot`。正向推杆值
-  `right_y > 0` 增大目标 roll。电机正转使 roll 减小，故 `pitch_direction = -1`。
+  `right_y > 0` 增大目标 roll。手动 Pitch 将摇杆角速度积分到角度目标，速度环给定来自
+  位置环。视觉跟踪仍使用目标速度和加速度前馈。电机正转使 roll 减小，故 `pitch_direction = -1`。
 
 ### Fold 与 Pitch 联动
 
@@ -44,17 +45,19 @@ referee::read() ─────────────────────�
 若解锁时机构处在收起位置，会自动展开。切换期间 Yaw 继续使用原有 IMU 闭环。
 Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速度单位为 rad/s。
 
-- Fold 按斜坡走向请求的端点，中途反向时从当前实测位置重新起步。展开和收起共用
-  `pitch_during_fold()`，按 Fold 编码器的实际行程比例，在 `pitch_zero = 0` 和
-  `pitch_down = 0.97304` 之间线性插值。行程过半时 Pitch 目标为 0.48652 rad。
-  `pitch_speed` 限制 Pitch 指令的变化速度，实际跟随可能滞后。连杆的非线性尚未标定。
+- Fold 和 Pitch 同时起步，收起前不等待 Pitch 归零。中途反向时 Fold 从实测位置重新起步。
+  展开和收起共用 `pitch_during_fold()`。它用 Fold 编码器实测角和 `cfg::fold.linkage`
+  解四杆机构，再按输出杆转角映射到 Pitch 的两个标定端点 `pitch_zero = 0` 和
+  `pitch_down = 0.97304`。杆长为轴心距（mm），输入杆初角相对机架杆在 DOWN 时测量（rad）。
+  Fold 半程（-0.9885 rad）对应 Pitch 约 0.39982 rad。靠近 UP 时模型有小幅反向，
+  Pitch 最低约 -0.00788 rad。`pitch_speed` 限制 MIT 指令的变化速度，实际跟随可能滞后。
 - 到位要求位置误差不超过 `tolerance` 且速度绝对值不超过 `speed_tolerance`。到位后按较宽的
   `release_tolerance` 判断是否离开端点。UP 到位后，Pitch 从当前 IMU 角度接管双环 PID。
   DOWN 到位后，Pitch 继续按斜坡跟踪并保持 `pitch_down`。
 - UP 机械软限位使用 `pitch_motor_min/max`。每周期将两端剩余行程按
   `roll + pitch_direction * (编码器端点 - 当前编码器位置)` 换算到姿态目标坐标。
   该换算假设直连、传动比 1:1。摇杆、鼠标、视觉和预测前馈共用这对边界。
-  到达边界后屏蔽向外的力矩并清除 PID 积分，仍允许反向退出。
+  到达边界后屏蔽向外的力矩，仍允许反向退出。触限时保留 PID 状态。
 - Fold 离线时自身 `relax`，Pitch 在丢失 Fold 反馈时锁存当前编码器位置。未确认 UP 或请求
   DOWN 时忽略摇杆、鼠标和视觉 Pitch 目标，禁止自瞄开火，手动发射策略不变。
   失能、IMU 无效或控制超时仍按原逻辑停止输出。
@@ -69,13 +72,14 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
    需在实车验证整个运动轨迹的机械净空。DOWN 不按坡度调整保持值。
 2. `DEBUG_TUNE=1` 时，Gimbal 线程在每个周期末读取 `robot::debug` 下的调参变量，下周期生效。
    `debug_fold.mit` 和 `debug_fold.pitch_hold` 分别调 Fold 和 Pitch 保持的 MIT 增益。
-   初值分别为 (20, 0.5)、(50, 0.5)。主线已修复 Kd 编码量程，实车需复核阻尼。
-   `debug_fold.speed` 和 `debug_fold.pitch_speed` 分别设置两个斜坡的速度，填 0 暂停对应
-   目标的推进。Kp 清零仍保留 Kd，失能使用 pause。调试时支撑机构，低速检查两端和中途反向。
+   初值分别为 (20, 1.0)、(100, 1.5)。主线按 0～5 编码 Kd，实车需复核阻尼。
+   `debug_fold.speed` 和 `debug_fold.pitch_speed` 的初值分别为 5 和 7 rad/s，填 0 暂停对应
+   目标的推进。Kp 清零仍保留 Kd，失能使用 pause。首次解锁前支撑机构，先调低斜坡速度，
+   检查两端和中途反向。
 3. `debug_pitch` 和 `debug_yaw` 分别提供 `position_pid`、`velocity_pid`。
-   UP 先调速度环，暂将位置环增益置零，
-   用短促小幅摇杆输入观察角速度响应。恢复位置环前先失能，防止积累的位置目标生效。
-   然后调位置环。积分和微分从 0 开始，使用积分时还需设置 `max_iout`。
+   Pitch 展开后的位置环初值为 (18, 0, 0.6)，速度环为 (1, 1, 0)，速度环积分限幅 2 N·m。
+   满杆及速度环给定上限均为 4 rad/s，输出力矩上限为 3 N·m。上板先观察 UP 接管瞬间，
+   再用小幅摇杆输入检查跟踪和回稳。将 Pitch 位置环全部置零后，手动摇杆无法驱动速度环。
    调试值重启后丢失，将确认的参数写回 `cfg::pitch_axis` 和 `cfg::fold.tuning`。
 
 ### PNX Studio 高速采集

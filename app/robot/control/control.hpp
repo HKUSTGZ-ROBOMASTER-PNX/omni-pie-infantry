@@ -190,10 +190,13 @@ namespace robot
             };
 
             motor_command update_fold(bool requested, const motor_feedback& fold, float dt_s);
+            float pitch_during_fold(float position) const;
 
             cfg::gimbal_params config_;
             axis_control& yaw_;
             axis_control& pitch_;
+            float linkage_up_;
+            float linkage_down_;
             fold_phase phase_ = fold_phase::idle;
             bool last_fold_request_ = false;
             float fold_ref_ = 0.0f;
