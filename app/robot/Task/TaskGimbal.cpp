@@ -40,6 +40,10 @@ volatile float yaw_pos_fdb = 0.0f;
 volatile float yaw_vel_ref = 0.0f;
 volatile float yaw_vel_fdb = 0.0f;
 volatile float yaw_imu = 0.0f;
+volatile float pitch_pos_ref = 0.0f;
+volatile float pitch_pos_fdb = 0.0f;
+volatile float pitch_vel_ref = 0.0f;
+volatile float pitch_vel_fdb = 0.0f;
 } // namespace robot::debug
 #endif
 
@@ -270,6 +274,11 @@ void gimbal_thread_entry(ULONG)
         debug::yaw_vel_ref = sample.vel_ref;
         debug::yaw_vel_fdb = sample.vel_fdb;
         debug::yaw_imu = input.attitude.total_yaw;
+        const auto pitch_sample = pitch.read_signals();
+        debug::pitch_pos_ref = pitch_sample.pos_ref;
+        debug::pitch_pos_fdb = pitch_sample.pos_fdb;
+        debug::pitch_vel_ref = pitch_sample.vel_ref;
+        debug::pitch_vel_fdb = pitch_sample.vel_fdb;
         apply_tuning(yaw, pitch, gimbal);
 #endif
         tx_thread_sleep(cfg::gimbal_thread.period_ticks);

@@ -138,7 +138,7 @@ inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::m
     yaw_cmd_limit, -1.0f};
 // dev/infantry UP cascade. pid_axis scales Ki and Kd with the actual sample period.
 inline constexpr axis_params pitch_axis{
-    {18.0f, 0.0f, 0.6f, 0.0f}, {1.0f, 1.0f, 0.0f, 2.0f},
+    {20.0f, 0.0f, 0.6f, 0.0f}, {1.3f, 1.0f, 0.0f, 2.0f},
     {0.0f, 0.0f, 0.0f, 0.5f, 1.0f}, motor::mode::torque,
     gimbal.pitch_rate_limit, 3.0f, gimbal.pitch_direction};
 

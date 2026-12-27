@@ -179,6 +179,67 @@
           ]
         }
       }
+    },
+    "plot-my5wivbl-7": {
+      "title": "曲线 7",
+      "linked": true,
+      "focused": "pmy5wiyva1",
+      "layout": {
+        "type": "split",
+        "dir": "column",
+        "sizes": [
+          0.5,
+          0.5
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "pane": "pmy5wivbl0"
+          },
+          {
+            "type": "leaf",
+            "pane": "pmy5wiyva1"
+          }
+        ]
+      },
+      "panes": {
+        "pmy5wivbl0": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::debug::pitch_vel_ref",
+              "label": "Pitch rate ref (rad/s)",
+              "color": "var(--plot-2)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::pitch_vel_fdb",
+              "label": "Pitch rate fdb (rad/s)",
+              "color": "var(--plot-3)",
+              "hidden": false
+            }
+          ]
+        },
+        "pmy5wiyva1": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::debug::pitch_pos_ref",
+              "label": "Pitch pos ref (rad)",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::pitch_pos_fdb",
+              "label": "Pitch pos fdb (rad)",
+              "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        }
+      }
     }
   },
   "watch": {
@@ -302,5 +363,5 @@
     ],
     "active": "gmy5kkykt1"
   },
-  "activePlot": "plot-my5bs071-6"
+  "activePlot": "plot-my5wivbl-7"
 }

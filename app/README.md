@@ -165,6 +165,8 @@ Yaw 以 2π 量程读到的两组车头和车尾位置按 4π 量程换算，绕
 `DEBUG_TUNE=1` 时，Gimbal 线程每周期更新 `robot::debug` 下的只读观测量。
 曲线 4 显示 `yaw_pos_ref`、`yaw_pos_fdb`、`yaw_imu`（连续角，rad），
 曲线 3 显示 `yaw_vel_ref`、`yaw_vel_fdb`（rad/s）及遥控器指令。
+曲线 7 上图显示 `pitch_vel_ref`、`pitch_vel_fdb`（rad/s），
+下图显示 `pitch_pos_ref`、`pitch_pos_fdb`（rad），均读取 Pitch PID 内部信号。
 通过全局变量 `yaw_pos_tuning` 和 `yaw_spd_tuning` 分别调整位置环和速度环。
 两者均可修改 `kp`、`ki`、`kd` 和 `max_iout`。积分限幅默认为 0，启用积分时需设置正限幅。
 恢复位置环前先失能，以清除累积的角度目标。
