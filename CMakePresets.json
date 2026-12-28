@@ -16,17 +16,17 @@
         {
             "name": "h723_acquisition",
             "inherits": "h723_mc02",
-            "cacheVariables": { "ENABLE_ACQUISITION": "ON", "ACQUISITION_CHANNEL_COUNT": "2" }
+            "cacheVariables": { "ENABLE_ACQUISITION": "ON", "ACQUISITION_CHANNEL_COUNT": "3" }
         },
         {
             "name": "h723_pitch_id",
             "inherits": "h723_acquisition",
-            "cacheVariables": { "DEBUG_ID_PITCH": "ON" }
+            "cacheVariables": { "DEBUG_ID_PITCH": "ON", "ACQUISITION_CHANNEL_COUNT": "2" }
         },
         {
             "name": "h723_yaw_id",
             "inherits": "h723_acquisition",
-            "cacheVariables": { "DEBUG_YAW_ID": "ON", "DEBUG_ID_PITCH": "OFF" }
+            "cacheVariables": { "DEBUG_YAW_ID": "ON", "DEBUG_ID_PITCH": "OFF", "ACQUISITION_CHANNEL_COUNT": "2" }
         },
         {
             "name": "f407_cboard",

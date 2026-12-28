@@ -24,13 +24,18 @@ extern volatile float yaw_gyro;
 
 #if ENABLE_ACQUISITION
 #include "acquisition.hpp"
+#if DEBUG_ID_PITCH || DEBUG_YAW_ID
 static_assert(acquisition::channel_count == 2U, "Gimbal acquisition records two channels");
+#else
+static_assert(acquisition::channel_count == 3U, "Gyro acquisition records three channels");
+#endif
 #endif
 
 #if DEBUG_TUNE
 // Keep Studio watch paths identical to big_head's global PID tuning variables.
 volatile robot::cfg::pid_params yaw_pos_tuning = robot::cfg::yaw_axis.pos;
 volatile robot::cfg::pid_params yaw_spd_tuning = robot::cfg::yaw_axis.vel;
+volatile robot::cfg::ff_params yaw_ff_tuning = robot::cfg::yaw_axis.ff;
 volatile robot::cfg::pid_params pitch_pos_tuning = robot::cfg::pitch_axis.pos;
 volatile robot::cfg::pid_params pitch_spd_tuning = robot::cfg::pitch_axis.vel;
 volatile float pitch_gravity_gain = robot::cfg::pitch_axis.ff.gravity_gain;
@@ -91,6 +96,8 @@ void apply_tuning(robot::gimbal::pid_axis& yaw, robot::gimbal::pid_axis& pitch,
 {
     using namespace robot::debug;
     apply_axis_tuning(yaw, yaw_pos_tuning, yaw_spd_tuning);
+    yaw.set_ff_params({yaw_ff_tuning.lead_time_s, yaw_ff_tuning.inertia, yaw_ff_tuning.damping,
+        yaw_ff_tuning.gravity_gain, yaw_ff_tuning.cmd_per_torque});
     apply_axis_tuning(pitch, pitch_pos_tuning, pitch_spd_tuning);
     pitch.set_gravity_gain(pitch_gravity_gain);
     gimbal.set_fold_tuning({{debug_fold.mit.kp, debug_fold.mit.kd},
@@ -211,6 +218,9 @@ void gimbal_thread_entry(ULONG)
 #endif
 
     gimbal_input input{};
+#if ENABLE_ACQUISITION && !DEBUG_ID_PITCH && !DEBUG_YAW_ID
+    uint32_t last_gyro_sequence = 0;
+#endif
     uint32_t previous_ms = HAL_GetTick();
     for (;;)
     {
@@ -231,7 +241,15 @@ void gimbal_thread_entry(ULONG)
         input.shooter.fric_right = read_motor(fric_right);
         input.shooter.trigger = read_motor(trigger);
 #if ENABLE_ACQUISITION && !DEBUG_ID_PITCH && !DEBUG_YAW_ID
-        acquisition::record({input.attitude.temperature, input.attitude.gyro.z});
+        if (input.attitude.device == imu::attitude::source::bmi088 && input.attitude.online &&
+            input.attitude.sequence != last_gyro_sequence)
+        {
+            last_gyro_sequence = input.attitude.sequence;
+            const auto& gyro_raw = input.attitude.gyro_raw;
+            // acquisition::record({input.attitude.accel_raw.x, input.attitude.accel_raw.y,
+            //     input.attitude.accel_raw.z});
+            acquisition::record({gyro_raw.x, gyro_raw.y, gyro_raw.z});
+        }
 #endif
         input.now_ms = HAL_GetTick();
         input.dt_s = static_cast<float>(input.now_ms - previous_ms) * 0.001f;
@@ -295,7 +313,7 @@ void gimbal_thread_entry(ULONG)
 #if DEBUG_TUNE
         const auto sample = yaw.read_signals();
         debug::yaw_pos_ref = sample.pos_ref;
-        debug::yaw_pos_fdb = sample.pos_fdb;
+        debug::yaw_pos_fdb = -sample.pos_fdb; // Display sign only; control feedback stays unchanged.
         debug::yaw_vel_ref = sample.vel_ref;
         debug::yaw_vel_fdb = sample.vel_fdb;
         debug::yaw_imu = input.attitude.total_yaw;

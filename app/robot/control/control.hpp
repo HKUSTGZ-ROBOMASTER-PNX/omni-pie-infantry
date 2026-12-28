@@ -247,6 +247,10 @@ namespace robot
             void reset(const axis_feedback& feedback) override;
             void set_pid_params(
                 const cfg::pid_params& position, const cfg::pid_params& velocity) noexcept;
+            void set_ff_params(const cfg::ff_params& params) noexcept
+            {
+                config_.ff = params;
+            }
             void set_gravity_gain(float gain) noexcept
             {
                 config_.ff.gravity_gain = gain;
