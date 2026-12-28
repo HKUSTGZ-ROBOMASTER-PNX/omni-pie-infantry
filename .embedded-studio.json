@@ -278,6 +278,160 @@
           ]
         }
       }
+    },
+    "plot-vision-8": {
+      "title": "曲线 8",
+      "linked": true,
+      "focused": "pvision8pos",
+      "layout": {
+        "type": "split",
+        "dir": "column",
+        "sizes": [
+          0.3333333333333333,
+          0.6666666666666666
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "pane": "pvision8pos"
+          },
+          {
+            "type": "split",
+            "dir": "column",
+            "sizes": [
+              0.5,
+              0.5
+            ],
+            "children": [
+              {
+                "type": "leaf",
+                "pane": "pvision8vel"
+              },
+              {
+                "type": "leaf",
+                "pane": "pvision8acc"
+              }
+            ]
+          }
+        ]
+      },
+      "panes": {
+        "pvision8pos": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::vision::targets.data_.yaw",
+              "label": "Vision RX yaw (rad)",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::vision::targets.data_.pitch",
+              "label": "Vision RX pitch (rad)",
+              "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        },
+        "pvision8vel": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::vision::targets.data_.yaw_vel",
+              "label": "Vision RX yaw rate (rad/s)",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::vision::targets.data_.pitch_vel",
+              "label": "Vision RX pitch rate (rad/s)",
+              "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        },
+        "pvision8acc": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::vision::targets.data_.yaw_acc",
+              "label": "Vision RX yaw acc (rad/s^2)",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::vision::targets.data_.pitch_acc",
+              "label": "Vision RX pitch acc (rad/s^2)",
+              "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        }
+      }
+    },
+    "plot-my770ifj-9": {
+      "title": "曲线 9",
+      "linked": true,
+      "focused": "pmy770ifk0",
+      "layout": {
+        "type": "split",
+        "dir": "column",
+        "sizes": [
+          0.5,
+          0.5
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "pane": "pmy770ifk0"
+          },
+          {
+            "type": "leaf",
+            "pane": "pmy770l351"
+          }
+        ]
+      },
+      "panes": {
+        "pmy770ifk0": {
+          "windowSec": 9.05696295298224,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::vision::targets.data_.yaw",
+              "label": "robot::vision::targets.data_.yaw",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::yaw_pos_fdb",
+              "label": "robot::debug::yaw_pos_fdb",
+              "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        },
+        "pmy770l351": {
+          "windowSec": 9.05696295298224,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::vision::targets.data_.pitch",
+              "label": "robot::vision::targets.data_.pitch",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::pitch_pos_fdb",
+              "label": "robot::debug::pitch_pos_fdb",
+              "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        }
+      }
     }
   },
   "watch": {
@@ -417,9 +571,25 @@
             "enabled": true
           }
         ]
+      },
+      {
+        "id": "gmy72yxh91",
+        "name": "vision",
+        "enabled": true,
+        "collapsed": false,
+        "items": [
+          {
+            "key": "robot::vision::telemetry.data_.valid",
+            "enabled": true
+          },
+          {
+            "key": "yaw_id_run",
+            "enabled": true
+          }
+        ]
       }
     ],
-    "active": "gmy5xe4701"
+    "active": "gmy72yxh91"
   },
-  "activePlot": "plot-my5bs071-6"
+  "activePlot": "plot-my770ifj-9"
 }

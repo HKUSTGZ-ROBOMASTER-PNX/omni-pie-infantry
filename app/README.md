@@ -85,6 +85,12 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
    满杆及速度环给定上限均为 4 rad/s，输出力矩上限为 3 N·m。上板先观察 UP 接管瞬间，
    再用小幅摇杆输入检查跟踪和回稳。将 Pitch 位置环全部置零后，手动摇杆无法驱动速度环。
    调试值重启后丢失，将确认的参数写回 `cfg::pitch_axis` 和 `cfg::fold.tuning`。
+4. `DEBUG_TUNE=1` 时，全局 `yaw_ff_tuning` 提供 Yaw 前馈的五个字段，已加入现有第二组监视。
+   `lead_time_s` 为预测时间（s）；`inertia` 为惯量系数（N·m/(rad/s²)），
+   `damping` 为阻尼系数（N·m/(rad/s)），`gravity_gain` 为重力补偿幅值（N·m），
+   `cmd_per_torque` 将前馈力矩换算为输出命令，单位为命令单位/(N·m)，当前力矩模式下为无量纲比例。
+   Gimbal 线程在周期末读取五个字段并调用 `set_ff_params()`，下一周期生效；
+   在线修改只保存在 RAM 中，重启后恢复 `cfg::yaw_axis.ff` 的配置值。
 
 ### Pitch 位置激励
 
@@ -105,7 +111,7 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
 F8 固件列表已包含 `h723_yaw_id`，详细说明见
 [`tools/identification`](../tools/identification/README.md#yaw-位置随机阶跃)。
 
-曲线 8 显示拨弹速度 PID 输出、最终电流指令和电流反馈，对应
+拨弹速度 PID 输出、最终电流指令和电流反馈的调试变量为
 `robot::debug::trigger_pid_output/trigger_current_cmd/trigger_current_fdb`。
 三个量均使用 DJI 原始电流单位，需启用 `DEBUG_TUNE`；最终指令是驱动限幅后用于 CAN 编码的值，
 不表示总线已成功发送。PID 输出本身也经过 PID 输出限幅，可能与最终指令重合。
@@ -113,9 +119,13 @@ F8 固件列表已包含 `h723_yaw_id`，详细说明见
 ### PNX Studio 高速采集
 
 用 `cmake --preset h723_acquisition` 和 `cmake --build --preset h723_acquisition` 构建采集固件。
-`TaskGimbal` 在进入循环前初始化一次，随后每个循环记录一次现有 IMU 快照。双通道依次为
-`imu_temperature_c`（℃）和 `imu_gyro_z_rad_s`（IMU Z 轴角速度，rad/s）。温度沿用 IMU
-服务最近一次的值，因此相邻多帧可以相同。等 IMU 有有效反馈再开始测试。
+`TaskGimbal` 在进入循环前初始化一次，随后按 BMI088 有效姿态样本的更新序号记录角速度。
+三通道依次为 `gyro_raw_x`、`gyro_raw_y`、`gyro_raw_z`，单位 rad/s，使用传感器轴向。
+数据在 BMI088 驱动单次 SPI 读取时完成量程换算，先保留未扣静态 `gyro_offset` 的值，
+再交给 ESKF 所用的校准路径；采集读取的是保留下来的原始值。原 accel 三通道记录已注释。
+Gimbal 线程读取的是最新快照，若 IMU 采样快于任务读取，仍可能跳过中间样本；
+时间戳是调用 `acquisition::record` 时的 DWT 时间，不是传感器读数时刻。
+Pitch/Yaw 辨识 preset 继续使用各自的双通道采集。
 
 Studio 选择与板上程序匹配的 `build/h723_acquisition/embedded_framework.elf`，打开「高速采集」，
 选择 `Compact float channels + DWT timestamp`，按名义 1000 Hz、Batch Size 1024 和 Poll Period
@@ -328,6 +338,10 @@ MC02 板载灯按物理接口编号闪烁。1 次为 FDCAN1（发射），2 次�
 BSP usb_rx → receive / vision_parser → vision::targets → TaskInput → gimbal_inputs
 TaskInput → make_telemetry → vision::telemetry → Vision 线程 → USB TX
 ```
+
+曲线 8 读取 `robot::vision::targets.data_` 中最后一次成功发布的接收数据，
+从上到下分别显示 Yaw/Pitch 角度（rad）、角速度（rad/s）和角加速度（rad/s²）。
+断流后缓存保留原值；`sequence` 和 `received_ms` 用于判断是否有新帧及接收时间。
 
 - `vision::init()` 由 `app_start()` 在调度前调用，初始化两个 topic 并注册 `on_rx()`。
   BSP 已创建唯一 USB RX 线程，回调在它的 2048 字节栈上执行；应用不能再调用 `read/poll`，
