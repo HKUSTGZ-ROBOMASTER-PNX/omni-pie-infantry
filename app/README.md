@@ -201,8 +201,9 @@ Yaw 以 2π 量程读到的两组车头和车尾位置按 4π 量程换算，绕
 
 平移使用 `theta = wrap(yaw_direction * (yaw_position - yaw_front))` 转到底盘系，
 因此 Front、Rear 和小陀螺下 W 都沿云台视线方向。Follow 的角速度为
-`clamp(follow_kp * wrap(yaw_direction * (yaw_position - selected_zero)), ±follow_max_wz)`；
-Decoupled 直接使用请求的 `wz`，不叠加跟随输出。当前仅用 P，没有积分或切模式历史。
+`clamp(yaw_velocity + follow_kp * wrap(yaw_direction * (yaw_position - selected_zero)), ±follow_max_wz)`；
+`yaw_velocity` 使用与 Gimbal 一致的云台 IMU 世界 Yaw 欧拉角速度；IMU 未就绪、过期或无效时退回原有 P 跟随。
+Decoupled 直接使用请求的 `wz`，不叠加跟随输出。跟随使用速度前馈加 P，没有积分或切模式历史。
 
 云台 Yaw 仍由现有 IMU 世界角位置/速度闭环保持目标：无手动输入时底盘带动云台转动会产生
 反向修正输出，切换底盘模式不重置云台目标。这里要求 IMU 表示云台姿态、坐标方向正确；

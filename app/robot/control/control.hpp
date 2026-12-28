@@ -500,6 +500,7 @@ namespace robot
         chassis::feedback chassis{};
         motor_feedback yaw{};
         uint32_t yaw_received_ms = 0; // yaw motor snapshot acquisition time
+        imu::attitude::state attitude{}; // gimbal IMU snapshot for follow velocity feedforward
     };
 
     class gimbal_control

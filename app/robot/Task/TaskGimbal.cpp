@@ -313,7 +313,7 @@ void gimbal_thread_entry(ULONG)
 #if DEBUG_TUNE
         const auto sample = yaw.read_signals();
         debug::yaw_pos_ref = sample.pos_ref;
-        debug::yaw_pos_fdb = -sample.pos_fdb; // Display sign only; control feedback stays unchanged.
+        debug::yaw_pos_fdb = sample.pos_fdb; // Display sign only; control feedback stays unchanged.
         debug::yaw_vel_ref = sample.vel_ref;
         debug::yaw_vel_fdb = sample.vel_fdb;
         debug::yaw_imu = input.attitude.total_yaw;

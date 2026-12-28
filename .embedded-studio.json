@@ -94,20 +94,23 @@
       }
     },
     "plot-yaw-4": {
-      "title": "曲线 4",
       "linked": true,
-      "focused": "pmy5xo1yo0",
       "layout": {
         "type": "split",
         "dir": "column",
         "sizes": [
-          0.5,
-          0.5
+          0.3333333333333333,
+          0.3333333333333333,
+          0.3333333333333333
         ],
         "children": [
           {
             "type": "leaf",
             "pane": "pyaw4"
+          },
+          {
+            "type": "leaf",
+            "pane": "pmy7cv6u03"
           },
           {
             "type": "leaf",
@@ -143,6 +146,12 @@
               "label": "Yaw rate ref (rad/s)",
               "color": "var(--plot-4)",
               "hidden": true
+            },
+            {
+              "key": "yaw_ff_tuning.lead_time_s",
+              "label": "yaw_ff_tuning.lead_time_s",
+              "color": "var(--plot-5)",
+              "hidden": true
             }
           ]
         },
@@ -159,6 +168,24 @@
             {
               "key": "robot::debug::yaw_vel_fdb",
               "label": "robot::debug::yaw_vel_fdb",
+              "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        },
+        "pmy7cv6u03": {
+          "windowSec": 17.279999999999998,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::gimbal_outputs.data_.gimbal.yaw.cmd.torque",
+              "label": "robot::gimbal_outputs.data_.gimbal.yaw.cmd.torque",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::gimbal_feedback.data_.gimbal.yaw.fdb.torque",
+              "label": "robot::gimbal_feedback.data_.gimbal.yaw.fdb.torque",
               "color": "var(--plot-2)",
               "hidden": false
             }
@@ -501,6 +528,10 @@
           {
             "key": "yaw_spd_tuning.kd",
             "enabled": true
+          },
+          {
+            "key": "yaw_ff_tuning",
+            "enabled": true
           }
         ]
       },
@@ -589,7 +620,7 @@
         ]
       }
     ],
-    "active": "gmy72yxh91"
+    "active": "gmy59ftqs1"
   },
   "activePlot": "plot-my770ifj-9"
 }

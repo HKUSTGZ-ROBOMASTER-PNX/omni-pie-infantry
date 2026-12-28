@@ -526,6 +526,41 @@ void test_chassis_modes()
     check(matches(controller.update(input), 0.0f, 0.0f, 0.4f),
         "Rear follow keeps the same physical angular-speed convention");
 
+    input.attitude.online = true;
+    input.attitude.stage = imu::attitude::phase::running;
+    input.attitude.received_ms = 100;
+    input.attitude.gyro.z = 0.7f;
+    input.yaw.fdb.position = config.chassis.yaw_rear;
+    check(matches(controller.update(input), 0.0f, 0.0f, 0.7f),
+        "Aligned follow uses world yaw velocity without waiting for position error");
+    input.yaw.fdb.position += 0.2f;
+    check(matches(controller.update(input), 0.0f, 0.0f, 1.1f),
+        "Follow adds position correction to measured yaw velocity");
+    input.attitude.gyro.z = 2.0f;
+    check(matches(controller.update(input), 0.0f, 0.0f, 1.5f),
+        "Combined feedforward and correction respect the existing speed limit");
+    input.attitude.gyro.z = -0.7f;
+    input.yaw.fdb.position = config.chassis.yaw_rear;
+    check(matches(controller.update(input), 0.0f, 0.0f, -0.7f),
+        "Rear-head feedforward preserves clockwise world yaw direction");
+    input.attitude.roll = pi / 2.0f;
+    input.attitude.pitch = 0.3f;
+    input.attitude.gyro.y = 0.4f;
+    check(matches(controller.update(input), 0.0f, 0.0f, 0.4f / std::cos(0.3f)),
+        "Body gyro is converted to the same Euler yaw rate as Gimbal");
+    input.attitude.received_ms = 0;
+    input.yaw.fdb.position += 0.2f;
+    check(matches(controller.update(input), 0.0f, 0.0f, 0.4f),
+        "Stale attitude falls back to encoder P follow");
+    input.attitude.received_ms = 100;
+    input.attitude.gyro.y = std::numeric_limits<float>::quiet_NaN();
+    check(matches(controller.update(input), 0.0f, 0.0f, 0.4f),
+        "Nonfinite gyro cannot contaminate follow output");
+    input.attitude = {};
+    input.attitude.online = true;
+    input.attitude.stage = imu::attitude::phase::running;
+    input.attitude.received_ms = 100;
+    input.attitude.gyro.z = 0.7f;
     input.remote.chassis.mode = chassis::mode::decoupled;
     input.remote.chassis.wz = 3.0f;
     check(matches(controller.update(input), 0.0f, 0.0f, 3.0f),
@@ -555,6 +590,7 @@ void test_chassis_modes()
     check(matches(controller.update(input), -0.5f, 1.0f, 0.0f),
         "View-left translation uses the same yaw rotation as view-forward");
 
+    input.attitude = {};
     config.chassis.yaw_direction = -1.0f;
     chassis_control reversed(config);
     input.remote.chassis.vx = 0.0f;
