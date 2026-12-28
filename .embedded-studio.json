@@ -3,7 +3,7 @@
     "mode": "attach",
     "mock": false,
     "chip": "STM32H723VG",
-    "elf": "build/h723_pitch_id/embedded_framework.elf",
+    "elf": "build/h723_mc02/embedded_framework.elf",
     "probe": "auto",
     "speedKHz": 1000,
     "protocol": "swd",
@@ -96,10 +96,24 @@
     "plot-yaw-4": {
       "title": "曲线 4",
       "linked": true,
-      "focused": "pyaw4",
+      "focused": "pmy5xo1yo0",
       "layout": {
-        "type": "leaf",
-        "pane": "pyaw4"
+        "type": "split",
+        "dir": "column",
+        "sizes": [
+          0.5,
+          0.5
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "pane": "pyaw4"
+          },
+          {
+            "type": "leaf",
+            "pane": "pmy5xo1yo0"
+          }
+        ]
       },
       "panes": {
         "pyaw4": {
@@ -123,6 +137,30 @@
               "label": "IMU total_yaw (rad)",
               "color": "var(--plot-3)",
               "hidden": true
+            },
+            {
+              "key": "robot::debug::yaw_vel_ref",
+              "label": "Yaw rate ref (rad/s)",
+              "color": "var(--plot-4)",
+              "hidden": true
+            }
+          ]
+        },
+        "pmy5xo1yo0": {
+          "windowSec": 17.279999999999998,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::debug::yaw_vel_ref",
+              "label": "robot::debug::yaw_vel_ref",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::yaw_vel_fdb",
+              "label": "robot::debug::yaw_vel_fdb",
+              "color": "var(--plot-2)",
+              "hidden": false
             }
           ]
         }
@@ -359,9 +397,29 @@
             "enabled": true
           }
         ]
+      },
+      {
+        "id": "gmy5xe4701",
+        "name": "分组 4",
+        "enabled": true,
+        "collapsed": false,
+        "items": [
+          {
+            "key": "robot::gimbal_inputs.data_.remote.armed",
+            "enabled": true
+          },
+          {
+            "key": "robot::gimbal_outputs.data_.gimbal.yaw.mode",
+            "enabled": true
+          },
+          {
+            "key": "imu::attitude::output.data_.online",
+            "enabled": true
+          }
+        ]
       }
     ],
-    "active": "gmy5kkykt1"
+    "active": "gmy5xe4701"
   },
-  "activePlot": "plot-my5wivbl-7"
+  "activePlot": "plot-my5bs071-6"
 }

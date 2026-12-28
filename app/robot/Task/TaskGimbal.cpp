@@ -9,11 +9,17 @@
 #include "main.h"
 #include "tx_api.h"
 
-#if DEBUG_ID_PITCH
+#if DEBUG_ID_PITCH || DEBUG_YAW_ID
 #include <algorithm>
+#endif
 
+#if DEBUG_ID_PITCH
 volatile float pitch_torque_cmd = 0.0f;
 extern volatile float pitch_gyro;
+#endif
+#if DEBUG_YAW_ID
+volatile float yaw_torque_cmd = 0.0f;
+extern volatile float yaw_gyro;
 #endif
 
 #if ENABLE_ACQUISITION
@@ -44,6 +50,10 @@ volatile float pitch_pos_ref = 0.0f;
 volatile float pitch_pos_fdb = 0.0f;
 volatile float pitch_vel_ref = 0.0f;
 volatile float pitch_vel_fdb = 0.0f;
+// Raw DJI current units: PID result, encoded command and measured motor current.
+volatile float trigger_pid_output = 0.0f;
+volatile float trigger_current_cmd = 0.0f;
+volatile float trigger_current_fdb = 0.0f;
 } // namespace robot::debug
 #endif
 
@@ -220,7 +230,7 @@ void gimbal_thread_entry(ULONG)
         input.shooter.fric_left = read_motor(fric_left);
         input.shooter.fric_right = read_motor(fric_right);
         input.shooter.trigger = read_motor(trigger);
-#if ENABLE_ACQUISITION && !DEBUG_ID_PITCH
+#if ENABLE_ACQUISITION && !DEBUG_ID_PITCH && !DEBUG_YAW_ID
         acquisition::record({input.attitude.temperature, input.attitude.gyro.z});
 #endif
         input.now_ms = HAL_GetTick();
@@ -229,6 +239,19 @@ void gimbal_thread_entry(ULONG)
 
         auto output = control.update(input);
         select_motor_test(output);
+#if DEBUG_YAW_ID
+        // HINT: Record the final motor-coordinate torque within the DM encoding range.
+        auto& yaw_command = output.gimbal.yaw;
+        if (yaw_command.mode == motor::mode::torque)
+        {
+            yaw_command.cmd.torque =
+                std::clamp(yaw_command.cmd.torque, -cfg::dm_torque_limit, cfg::dm_torque_limit);
+        }
+        yaw_torque_cmd = yaw_command.mode == motor::mode::relax ? 0.0f : yaw_command.cmd.torque;
+#if ENABLE_ACQUISITION
+        acquisition::record({yaw_torque_cmd, yaw_gyro});
+#endif
+#endif
 #if DEBUG_ID_PITCH
         // HINT: Sample after all command overrides and enforce the motor's actual torque range.
         auto& pitch_command = output.gimbal.pitch;
@@ -243,6 +266,8 @@ void gimbal_thread_entry(ULONG)
         acquisition::record({pitch_torque_cmd, pitch_gyro});
 #endif
 #endif
+        // output.gimbal.yaw={};
+        // output.gimbal.pitch={};
         apply(fric_left, output.shooter.fric_left);
         apply(fric_right, output.shooter.fric_right);
         apply(trigger, output.shooter.trigger);
@@ -279,6 +304,9 @@ void gimbal_thread_entry(ULONG)
         debug::pitch_pos_fdb = pitch_sample.pos_fdb;
         debug::pitch_vel_ref = pitch_sample.vel_ref;
         debug::pitch_vel_fdb = pitch_sample.vel_fdb;
+        debug::trigger_pid_output = trigger.speed_pid.result;
+        debug::trigger_current_cmd = static_cast<float>(trigger.output());
+        debug::trigger_current_fdb = static_cast<float>(trigger.fdb.torque_current_raw);
         apply_tuning(yaw, pitch, gimbal);
 #endif
         tx_thread_sleep(cfg::gimbal_thread.period_ticks);

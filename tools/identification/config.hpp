@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "constants.hpp"
 
 namespace identification
 {
@@ -39,4 +40,26 @@ struct pitch_config
 
 // Position offsets are in the existing Pitch IMU control coordinate system.
 inline constexpr pitch_config pitch_settings{};
+
+struct yaw_config
+{
+    signal_config signal = []
+    {
+        signal_config value{};
+        value.type = mode::random_step;
+        value.duration = 20.0f;
+        value.min_amplitude = 0.0f;
+        value.max_amplitude = 40.0f * math::pi / 180.0f; // encoder rad from head
+        value.min_hold = 0.5f;                           // s
+        value.max_hold = 1.5f;                           // s
+        value.seed = 1U;
+        return value;
+    }();
+    float center_tolerance = 0.02f; // encoder rad from head
+    float settle_speed = 0.05f;     // encoder rad/s
+    float settle_time = 0.5f;       // s
+    float center_timeout = 10.0f;   // s
+};
+
+inline constexpr yaw_config yaw_settings{};
 } // namespace identification

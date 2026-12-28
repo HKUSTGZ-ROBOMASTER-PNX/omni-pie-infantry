@@ -24,6 +24,11 @@
             "cacheVariables": { "DEBUG_ID_PITCH": "ON" }
         },
         {
+            "name": "h723_yaw_id",
+            "inherits": "h723_acquisition",
+            "cacheVariables": { "DEBUG_YAW_ID": "ON", "DEBUG_ID_PITCH": "OFF" }
+        },
+        {
             "name": "f407_cboard",
             "inherits": "base",
             "cacheVariables": { "BOARD": "f407_cboard" }
@@ -33,6 +38,7 @@
         { "name": "h723_mc02", "configurePreset": "h723_mc02" },
         { "name": "h723_acquisition", "configurePreset": "h723_acquisition" },
         { "name": "h723_pitch_id", "configurePreset": "h723_pitch_id" },
+        { "name": "h723_yaw_id", "configurePreset": "h723_yaw_id" },
         { "name": "f407_cboard", "configurePreset": "f407_cboard" }
     ]
 }

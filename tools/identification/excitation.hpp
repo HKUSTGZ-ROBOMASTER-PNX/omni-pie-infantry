@@ -41,25 +41,35 @@ public:
                c.min_hold > 0.0f && std::isfinite(c.max_hold) && c.max_hold >= c.min_hold;
     }
 
-    // elapsed is monotonically increasing seconds since excitation started.
-    wave::sample sample(double elapsed)
+    // Reproducible position steps. Call start() once, then supply monotonic elapsed seconds.
+    wave::sample random_step(double elapsed)
     {
         if (elapsed < 0.0 || elapsed >= config_.duration)
         {
             return {};
         }
+        if (elapsed >= next_step_)
+        {
+            const float magnitude =
+                config_.min_amplitude + uniform() * (config_.max_amplitude - config_.min_amplitude);
+            step_ = uniform() < 0.5f ? -magnitude : magnitude;
+            next_step_ =
+                elapsed + config_.min_hold + uniform() * (config_.max_hold - config_.min_hold);
+        }
+        // Position steps have no velocity or acceleration feedforward at their discontinuities.
+        return {step_, 0.0f, 0.0f};
+    }
+
+    // elapsed is monotonically increasing seconds since excitation started.
+    wave::sample sample(double elapsed)
+    {
         if (config_.type == mode::random_step)
         {
-            if (elapsed >= next_step_)
-            {
-                const float magnitude = config_.min_amplitude +
-                                        uniform() * (config_.max_amplitude - config_.min_amplitude);
-                step_ = uniform() < 0.5f ? -magnitude : magnitude;
-                next_step_ =
-                    elapsed + config_.min_hold + uniform() * (config_.max_hold - config_.min_hold);
-            }
-            // Position steps have no velocity or acceleration feedforward at their discontinuities.
-            return {step_, 0.0f, 0.0f};
+            return random_step(elapsed);
+        }
+        if (elapsed < 0.0 || elapsed >= config_.duration)
+        {
+            return {};
         }
 
         const double rate =

@@ -5,6 +5,12 @@
 #include <cmath>
 #include <limits>
 
+#if DEBUG_YAW_ID
+#include "configs/robot_config.hpp"
+volatile bool yaw_id_run = false;
+volatile float yaw_gyro = 0.0f;
+#endif
+
 #if DEBUG_ID_PITCH
 // DAP writes the request. The Gimbal thread owns experiment state and samples.
 volatile bool pitch_id_run = false;
@@ -28,6 +34,9 @@ constexpr float min_pitch_cos = 0.01f; // Numerical guard for Euler-rate divisio
 
 bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state& pitch)
 {
+#if DEBUG_YAW_ID
+    yaw_gyro = std::numeric_limits<float>::quiet_NaN();
+#endif
 #if DEBUG_ID_PITCH
     pitch_gyro = std::numeric_limits<float>::quiet_NaN();
 #endif
@@ -52,6 +61,9 @@ bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state
     // The caller supplies attitude and gyro in the same body-to-world convention.
     yaw = {attitude.total_yaw,
         (sin_roll * attitude.gyro.y + cos_roll * attitude.gyro.z) / cos_pitch};
+#if DEBUG_YAW_ID
+    yaw_gyro = yaw.vel;
+#endif
     // The physical Pitch joint rotates about IMU X. For ZYX, roll_dot = wx + sin(pitch)*yaw_dot.
     pitch = {attitude.roll, attitude.gyro.x + std::sin(attitude.pitch) * yaw.vel};
 #if DEBUG_ID_PITCH
@@ -267,6 +279,31 @@ result controller::update(const command& command, const imu::attitude::state& at
         yaw_ref_.acc = 0.0f;
     }
 
+#if DEBUG_YAW_ID
+    // HINT: The head-relative experiment requires a valid encoder position and speed.
+    if (!std::isfinite(feedback.yaw.fdb.position) || !std::isfinite(feedback.yaw.fdb.velocity))
+    {
+        reset(attitude, feedback);
+        return {};
+    }
+    const auto yaw_experiment = yaw_experiment_.update(yaw_id_run, feedback.yaw.fdb.position,
+        feedback.yaw.fdb.velocity, cfg::chassis.yaw_front, dt_s);
+    if (yaw_experiment.state != identification::yaw_experiment::phase::idle)
+    {
+        const auto& reference = yaw_experiment.reference;
+        // Lift the encoder target to the nearest continuous IMU yaw branch.
+        yaw_ref_ = {yaw.pos + cfg::chassis.yaw_direction *
+                                  std::remainder(reference.position - feedback.yaw.fdb.position,
+                                      math::two_pi),
+            cfg::chassis.yaw_direction * reference.velocity,
+            cfg::chassis.yaw_direction * reference.acceleration};
+    }
+    if (yaw_experiment.reset_pid)
+    {
+        // HINT: Discard PID history when changing reference ownership.
+        yaw_.reset(axis_sample(yaw, feedback.yaw));
+    }
+#endif
     result output{};
     output.command.yaw = yaw_.update(yaw_ref_, axis_sample(yaw, feedback.yaw), dt_s);
     if (!valid(output.command.yaw))
@@ -402,6 +439,9 @@ result controller::update(const command& command, const imu::attitude::state& at
 
 void controller::reset(const imu::attitude::state& attitude, const feedback& motors)
 {
+#if DEBUG_YAW_ID
+    yaw_experiment_.cancel();
+#endif
 #if DEBUG_ID_PITCH
     pitch_experiment_.cancel();
 #endif

@@ -94,6 +94,22 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
 `pitch_gyro`，不添加通信或自动辨识。`h723_pitch_id` preset 同时启用 acquisition，
 通过现有 `record` 接口按 Torque input、角速度 output 的顺序记录双通道。
 
+### Yaw 位置阶跃激励
+
+`h723_yaw_id` preset 启用 `DEBUG_YAW_ID` 和双通道 acquisition。
+向全局 `yaw_id_run` 写 true 后，先回到 `cfg::chassis.yaw_front`，
+稳定后在车头编码器角两侧各 40° 范围内生成随机位置阶跃。
+原 Yaw 双环继续控制力矩，结束或撤销后保持退出时的编码器位置。
+参数在 `tools/identification/config.hpp` 的 `yaw_config`，
+采集通道依次为 `yaw_torque_cmd` 和 `yaw_gyro`。
+F8 固件列表已包含 `h723_yaw_id`，详细说明见
+[`tools/identification`](../tools/identification/README.md#yaw-位置随机阶跃)。
+
+曲线 8 显示拨弹速度 PID 输出、最终电流指令和电流反馈，对应
+`robot::debug::trigger_pid_output/trigger_current_cmd/trigger_current_fdb`。
+三个量均使用 DJI 原始电流单位，需启用 `DEBUG_TUNE`；最终指令是驱动限幅后用于 CAN 编码的值，
+不表示总线已成功发送。PID 输出本身也经过 PID 输出限幅，可能与最终指令重合。
+
 ### PNX Studio 高速采集
 
 用 `cmake --preset h723_acquisition` 和 `cmake --build --preset h723_acquisition` 构建采集固件。
@@ -164,6 +180,7 @@ Yaw 以 2π 量程读到的两组车头和车尾位置按 4π 量程换算，绕
 初调先将左拨杆置下位解耦。Yaw 位置环初值为零，速度环 Kp 为 0.5，力矩限幅 0.5 N·m。
 `DEBUG_TUNE=1` 时，Gimbal 线程每周期更新 `robot::debug` 下的只读观测量。
 曲线 4 显示 `yaw_pos_ref`、`yaw_pos_fdb`、`yaw_imu`（连续角，rad），
+以及 `yaw_vel_ref`、`yaw_vel_fdb`（rad/s）。
 曲线 3 显示 `yaw_vel_ref`、`yaw_vel_fdb`（rad/s）及遥控器指令。
 曲线 7 上图显示 `pitch_vel_ref`、`pitch_vel_fdb`（rad/s），
 下图显示 `pitch_pos_ref`、`pitch_pos_fdb`（rad），均读取 Pitch PID 内部信号。
@@ -200,7 +217,7 @@ R 会清除进入换头前的小陀螺状态；换头期间的新 R 不排队。
 
 自动状态启动一发必须同时满足视觉目标新鲜且可达、`mode == 2`（映射为 `vision.fire`）、
 Yaw/Pitch 误差均不超过 0.01 rad、摩擦轮到速和热量余量。摩擦轮目标为左 +600、右 -600 rad/s，
-拨弹目标为输出轴 -4 rad/s（当前机构的进弹方向）；参数集中在 `cfg::shooter`，瞄准误差范围由 `cfg::gimbal.aim_tolerance` 配置。
+拨弹目标为输出轴 -8 rad/s（当前机构的进弹方向）；参数集中在 `cfg::shooter`，瞄准误差范围由 `cfg::gimbal.aim_tolerance` 配置。
 
 一发开始时记录两轮实际速度的绝对值，随后分别维护峰值。任一轮相对本次峰值掉速达到
 `fric_drop`（当前 6 rad/s）即结束这一发，检测到掉速的本周期拨弹输出为零；下周期重新满足启动条件

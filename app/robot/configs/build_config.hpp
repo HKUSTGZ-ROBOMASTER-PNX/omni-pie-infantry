@@ -14,6 +14,15 @@
 #define DEBUG_ID_PITCH 0
 #endif
 
+#ifndef DEBUG_YAW_ID
+#define DEBUG_YAW_ID 0
+#endif
+
+#if DEBUG_ID_PITCH && DEBUG_YAW_ID
+// HINT: A two-channel experiment recording selects one axis per firmware.
+#error "Select either Pitch or Yaw identification"
+#endif
+
 #if DEBUG_ID_PITCH && DEBUG_SINGLE_AXIS
 // HINT: Fixed-frequency sine and identification excitation cannot own Pitch together.
 #error "Pitch sine reference and identification must be enabled separately"

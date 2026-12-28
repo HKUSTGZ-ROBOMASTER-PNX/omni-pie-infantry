@@ -11,6 +11,9 @@
 #if DEBUG_ID_PITCH
 #include "../../../tools/identification/pitch.hpp"
 #endif
+#if DEBUG_YAW_ID
+#include "../../../tools/identification/yaw.hpp"
+#endif
 
 #include <cstdint>
 #include <limits>
@@ -208,6 +211,9 @@ namespace robot
             float fold_ref_ = 0.0f;
             float pitch_hold_ref_ = 0.0f;
             axis_ref yaw_ref_{};
+#if DEBUG_YAW_ID
+            identification::yaw_experiment yaw_experiment_{};
+#endif
             axis_ref pitch_ref_{};
 #if DEBUG_ID_PITCH
             identification::pitch_experiment pitch_experiment_{};

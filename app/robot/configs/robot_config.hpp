@@ -40,7 +40,7 @@ inline constexpr std::uint32_t fold_tx_period_us = 4000;//us, 250 Hz, for fold m
 
 // DJI speed-loop gains are discrete values tuned for the 1 ms motor tasks.
 inline constexpr pid_params fric_speed_pid{100.0f, 0.0f, 0.0f, 3.0f};
-inline constexpr pid_params trigger_speed_pid{500.0f, 0.0f, 0.0f, 1000.0f};
+inline constexpr pid_params trigger_speed_pid{800.0f, 0.0f, 0.0f, 1000.0f};
 inline constexpr pid_params wheel_speed_pid{500.0f, 0.2f, 0.0f, 4000.0f};
 
 enum class motor_test_target : std::uint8_t
@@ -63,8 +63,8 @@ inline constexpr motor_test_target motor_test = motor_test_target::none;
 inline constexpr float motor_test_velocity = 0.0f; // output-shaft rad/s for DJI motors
 inline constexpr float motor_test_torque = 0.0f;   // Nm for DM4310
 
-inline constexpr pid_params yaw_pos_pid{20.0f, 0.0f, 2.0f, 0.0f}; // Tune the rate loop first.
-inline constexpr pid_params yaw_spd_pid{1.0f, 0.0f, 0.0f, 0.0f};
+inline constexpr pid_params yaw_pos_pid{25.0f, 0.0f, 1.5f, 0.0f}; // Tune the rate loop first.
+inline constexpr pid_params yaw_spd_pid{1.2f, 0.0f, 0.007f, 0.0f};
 inline constexpr ff_params yaw_ff{0.02f, 0.0001f, 0.0001f, 0, 0.0001f};
 inline constexpr float yaw_cmd_limit = 10.0f; // Nm
 
@@ -76,8 +76,8 @@ inline constexpr chassis_params chassis{
     3.0705016,               // yaw_front, rad, mean of two turns at the corrected scale
     -0.12291241f,                // yaw_rear, rad
     -1.0f,                     // yaw_direction: CCW decreases the encoder angle
-    4.0f,                      // follow_kp, (rad/s)/rad
-    1.0f,                      // follow_max_wz, rad/s
+    6.0f,                      // follow_kp, (rad/s)/rad
+    2.5f,                      // follow_max_wz, rad/s
     0.03f,                     // turn_tolerance: rad
     0.2f,                      // turn_rate_tolerance: rad/s
 };
@@ -130,7 +130,7 @@ inline constexpr shooter_params shooter = []
 {
     shooter_params value{};
     value.fric_speed = 600.0f; // rad/s, left positive and right negative
-    value.trigger_speed = -4.0f; // M2006 output-shaft rad/s; negative feeds on this mechanism
+    value.trigger_speed = -8.0f; // M2006 output-shaft rad/s; negative feeds on this mechanism
     return value;
 }();
 // Positive IMU yaw is CCW. Positive motor torque increases encoder position.

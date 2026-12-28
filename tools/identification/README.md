@@ -1,10 +1,10 @@
-# Pitch 位置激励实验
+# 云台位置激励实验
 
-本目录只提供激励信号和 Pitch 实验流程。控制线程每周期调用，不创建线程、不分配内存，
+本目录只提供激励信号和云台实验流程。控制线程每周期调用，不创建线程、不分配内存，
 不提供传输、离线分析或自动辨识。对数扫频参考
 [旧仓库的 Evaluate 实现](https://github.com/Nocetia/auto_system_identification/blob/f15769d5a54b3b98b228ad6afdf6c5893fa02d3a/system_identification.cpp)。
 
-## 构建和启动
+## Pitch 构建和启动
 
 `DEBUG_ID_PITCH` 默认关闭。CMake 选项启用同名编译宏。
 
@@ -123,3 +123,64 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File app/tests/run_control_te
 
 测试覆盖扫频公式、包络与扫频解析导数、定频和下降扫频、随机复现、幅值范围、回中稳定、超时、
 提前限位、结束保持、变换后角速度及电机失联退出。仿真反馈验证不能替代实车机械验证。
+
+## Yaw 位置随机阶跃
+
+`excitation.hpp` 提供 `excitation::random_step(elapsed)`，先调用 `start(config)`，
+再以单调递增的实验秒数取样。返回位置、速度、加速度三元组，阶跃的速度、
+加速度前馈均为 0，由原位置环产生速度目标。`sample(elapsed)` 的 Random Step 模式也复用此函数。
+
+```powershell
+cmake --preset h723_yaw_id
+cmake --build --preset h723_yaw_id --parallel 5
+```
+
+该 preset 启用 `DEBUG_YAW_ID=ON`、`ENABLE_ACQUISITION=ON`，关闭 Pitch 辨识宏。
+F8 选择 `h723_yaw_id`，Studio 加载 `build/h723_yaw_id/embedded_framework.elf`。
+两个轴的辨识宏不可同时启用，因为当前实验采集采用单轴双通道布局。
+本模块不执行烧录或自动启动实验。
+
+解锁并等待姿态服务有效后，把全局 `volatile bool yaw_id_run` 设为 true。
+Yaw 先用原双环回到当前 `cfg::chassis.yaw_front` 车头编码器角，
+误差不超过 0.02 rad、速度不超过 0.05 rad/s，连续稳定 0.5 s 后开始随机阶跃，
+回中超过 10 s 则结束并保持当前位置。
+
+参数集中在 `config.hpp` 的 `yaw_config`，与 Pitch 标定值分开。
+
+| 参数 | 默认值 |
+|---|---|
+| signal.type | mode::random_step |
+| signal.min_amplitude / max_amplitude | 0 / 40°，以 rad 存储 |
+| signal.min_hold / max_hold | 0.5 / 1.5 s |
+| signal.duration | 20 s，不包含回中 |
+| signal.seed | 1 |
+
+目标编码器角为 `yaw_front + signed_random_amplitude`。
+当前车头值为 3.0705016 rad，对应目标范围约为 2.37237～3.76863 rad。
+运行时始终读取仓库标定值，没有另外复制车头常量。
+偏移正向为编码器增大方向，使用 `cfg::chassis.yaw_direction` 转换成 IMU 参考角，
+再用最近的连续 yaw 分支进入原双环。电机力矩、角速度限制及使能、失联处理沿用正常控制。
+该范围约束位置目标，实际超调仍取决于双环参数，没有将它当作额外机械硬限位。
+实验期间保持底盘静止，以便解释编码器相对底盘位置与 IMU 世界角速度的关系。
+Pitch 继续执行原控制流程，不会被 Yaw 激励覆盖。
+
+结束或将 `yaw_id_run` 设为 false 后，锁存退出时的编码器位置并继续双环保持。
+再次开始需先 false 一个周期，再 true。故障退出后请求保持 true 不会自动重启，
+结束保持期间普通 Yaw 位置输入不会接管实验保持目标。
+
+每个 Gimbal 周期调用现有 `acquisition::record({yaw_torque_cmd, yaw_gyro})`。
+
+| 通道 | 全局 ELF 符号 | 数据 |
+|---|---|---|
+| 0，input | yaw_torque_cmd | 最终限幅后交给驱动的电机 Torque，N·m |
+| 1，output | yaw_gyro | 与原控制器一致的变换后 yaw 角速度，rad/s |
+
+这两个变量均为 `volatile float`，仅实验宏开启时存在，
+使用原 `g_acq_ring`、`g_acq_write_count` 和既有元数据采集。
+Yaw 速度仍为 `(sin(roll) * gyro.y + cos(roll) * gyro.z) / cos(pitch)`，
+不是直接使用原始 `gyro.z`。Torque 保留电机坐标的正负号，
+因此它与 IMU yaw 角速度的方向关系由现有标定决定。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File app/tests/run_control_tests.ps1 -Suite yaw_identification
+```
