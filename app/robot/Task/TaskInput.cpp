@@ -7,15 +7,11 @@
 #include "main.h"
 #include "tx_api.h"
 
-#include <atomic>
 #include <cmath>
 #include <optional>
 
 namespace
 {
-std::atomic<uint32_t> shot_count{0};
-static_assert(std::atomic<uint32_t>::is_always_lock_free);
-
 robot::remote::controller remote_control(robot::cfg::remote);
 robot::remote::input remote_input{};
 bool remote_ready = false;
@@ -43,7 +39,6 @@ struct referee_samples
     referee::sample<GameRobotStatus_t> robot_status{};
     referee::sample<PowerHeatData_t> power_heat{};
     referee::sample<ShootData_t> shoot{};
-    bool shoot_seen = false;
 };
 
 struct head_switch
@@ -143,28 +138,16 @@ void update_referee(robot::gimbal_input& input, referee_samples& samples)
 
     auto& feedback = input.vision_feedback;
     const auto robot_id = samples.robot_status.data.robot_id;
-    const bool red = robot_id >= 1 && robot_id <= 9;
-    const bool blue = robot_id >= 101 && robot_id <= 109;
-    feedback.detect_color = red; // Own red robots detect blue targets.
-    if (shoot_ready && samples.shoot.data.shooter_id == 1 && samples.shoot.data.bullet_type == 1)
+    feedback.detect_color = robot_id >= 1 && robot_id <= 9; // Own red robots detect blue targets.
+    feedback.bullet_speed = 0.0f;
+    // ShootData is event-driven; use its cached speed while the referee link is online.
+    if (link.online && shoot_ready && samples.shoot.data.shooter_id == 1 &&
+        samples.shoot.data.bullet_type == 1)
     {
         feedback.bullet_speed = samples.shoot.data.bullet_speed;
-        samples.shoot_seen = true;
     }
-    feedback.bullet_count = static_cast<uint16_t>(shot_count.load(std::memory_order_relaxed));
-    // ShootData is event-driven; keep its last speed while the referee link is online.
-    feedback.valid = link.online && status_ready && (red || blue) && samples.shoot_seen;
 }
 } // namespace
-
-// Registered by app_start. Referee worker context: no blocking, no retained sample reference.
-void referee_shoot_received(const referee::sample<ShootData_t>& sample)
-{
-    if (sample.data.shooter_id == 1 && sample.data.bullet_type == 1)
-    {
-        shot_count.fetch_add(1U, std::memory_order_relaxed);
-    }
-}
 
 void input_thread_entry(ULONG)
 {

@@ -59,7 +59,7 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
   该换算假设直连、传动比 1:1。摇杆、鼠标、视觉和预测前馈共用这对边界。
   到达边界后屏蔽向外的力矩，仍允许反向退出。触限时保留 PID 状态。
 - Fold 离线时自身 `relax`，Pitch 在丢失 Fold 反馈时锁存当前编码器位置。未确认 UP 或请求
-  DOWN 时忽略摇杆、鼠标和视觉 Pitch 目标，禁止自瞄开火，手动发射策略不变。
+  DOWN 时忽略摇杆、鼠标和视觉 Pitch 目标，禁止启动新一发自动拨弹。
   失能、IMU 无效或控制超时仍按原逻辑停止输出。
 
 ### Pitch 和 Fold 上板调试
@@ -72,17 +72,43 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
    当前 Fold UP/DOWN 参考值为 -1.977/0，Pitch 展开软限位从两端各内收 0.03。
    需在实车验证整个运动轨迹的机械净空。DOWN 不按坡度调整保持值。
 2. `DEBUG_TUNE=1` 时，Gimbal 线程在每个周期末读取调参变量，下周期生效。
-   Pitch 和 Fold 的调参变量位于 `robot::debug` 下。
+   Fold 的调参变量位于 `robot::debug` 下，Yaw 和 Pitch 使用全局调参变量。
    `debug_fold.mit` 和 `debug_fold.pitch_hold` 分别调 Fold 和 Pitch 保持的 MIT 增益。
    初值分别为 (20, 1.0)、(100, 1.5)。主线按 0～5 编码 Kd，实车需复核阻尼。
    `debug_fold.speed` 和 `debug_fold.pitch_speed` 的初值分别为 5 和 7 rad/s，填 0 暂停对应
    目标的推进。Kp 清零仍保留 Kd，失能使用 pause。首次解锁前支撑机构，先调低斜坡速度，
    检查两端和中途反向。
-3. `debug_pitch` 提供 `position_pid`、`velocity_pid`。
+3. 全局变量 `pitch_pos_tuning`、`pitch_spd_tuning` 分别调整位置环和速度环，
+   两者均提供 `kp`、`ki`、`kd` 和 `max_iout`。全局变量 `pitch_gravity_gain`
+   调整重力前馈，当前使用 IMU roll 反馈角度计算余弦。
    Pitch 展开后的位置环初值为 (18, 0, 0.6)，速度环为 (1, 1, 0)，速度环积分限幅 2 N·m。
    满杆及速度环给定上限均为 4 rad/s，输出力矩上限为 3 N·m。上板先观察 UP 接管瞬间，
    再用小幅摇杆输入检查跟踪和回稳。将 Pitch 位置环全部置零后，手动摇杆无法驱动速度环。
    调试值重启后丢失，将确认的参数写回 `cfg::pitch_axis` 和 `cfg::fold.tuning`。
+
+### Pitch 位置激励
+
+通过 CMake 选项 `DEBUG_ID_PITCH=ON` 编译，参数和使用说明见
+[`tools/identification`](../tools/identification/README.md)。
+该模块通过位置参考激励 Pitch，保留双环和重力补偿，使用现有 DAP 工具采集 `pitch_torque_cmd`、
+`pitch_gyro`，不添加通信或自动辨识。`h723_pitch_id` preset 同时启用 acquisition，
+通过现有 `record` 接口按 Torque input、角速度 output 的顺序记录双通道。
+
+### Yaw 位置阶跃激励
+
+`h723_yaw_id` preset 启用 `DEBUG_YAW_ID` 和双通道 acquisition。
+向全局 `yaw_id_run` 写 true 后，先回到 `cfg::chassis.yaw_front`，
+稳定后在车头编码器角两侧各 40° 范围内生成随机位置阶跃。
+原 Yaw 双环继续控制力矩，结束或撤销后保持退出时的编码器位置。
+参数在 `tools/identification/config.hpp` 的 `yaw_config`，
+采集通道依次为 `yaw_torque_cmd` 和 `yaw_gyro`。
+F8 固件列表已包含 `h723_yaw_id`，详细说明见
+[`tools/identification`](../tools/identification/README.md#yaw-位置随机阶跃)。
+
+曲线 8 显示拨弹速度 PID 输出、最终电流指令和电流反馈，对应
+`robot::debug::trigger_pid_output/trigger_current_cmd/trigger_current_fdb`。
+三个量均使用 DJI 原始电流单位，需启用 `DEBUG_TUNE`；最终指令是驱动限幅后用于 CAN 编码的值，
+不表示总线已成功发送。PID 输出本身也经过 PID 输出限幅，可能与最终指令重合。
 
 ### PNX Studio 高速采集
 
@@ -104,9 +130,9 @@ Studio 选择与板上程序匹配的 `build/h723_acquisition/embedded_framework
 |---|---|
 | pause 按下沿 | 解锁/失能；重置摩擦轮、自瞄、Fold 请求 |
 | fn1 按下沿 | 切换 Fold 的 UP / DOWN 请求 |
-| fn2 按下沿 | 切换摩擦轮 |
-| 拨轮离开中位 | 手动单发一次；回中后才接受下次动作，自瞄时忽略 |
-| trigger（`reading.button`）按下沿 | 切换手动/自瞄 |
+| fn2 短按释放 | 按「关闭 → 预热 → 自动 → 关闭」循环切换发射状态 |
+| fn2 长按 800 ms | 关闭发射；释放时不再执行短按切换 |
+| trigger（`reading.button`）按下沿 | 切换手动云台/视觉跟踪，不切换发射状态 |
 | 右摇杆 | 手动 Yaw/Pitch 角速度 |
 | 左摇杆 | 按云台视角平移 |
 | 左拨杆 | 中位 Follow，下位 Decoupled，上位小陀螺（自动 Decoupled）；均保留平移 |
@@ -123,10 +149,11 @@ Studio 选择与板上程序匹配的 `build/h723_acquisition/embedded_framework
 | F 按下沿 | 切换 `aim_rune`，打符模式的下游处理待接入 |
 | C 按下沿 | 切换 Fold 请求，与 fn1 相同 |
 | X 按下沿 | 切换 `high_frequency`，解锁后初始为高弹频；速度选择待接入 |
-| 左键按住 | 请求持续手动开火，仍受摩擦轮、热量和拨弹保护限制 |
-| 右键按住 | 跟随自瞄；释放即回到手动云台 |
-| CTRL + 右键 | 跟随自瞄并允许自动开火，仍需满足视觉与发射安全门限 |
+| 右键按住 | 视觉跟踪；释放后按 trigger 锁存的状态选择手动或跟踪 |
 | CTRL + Z | 进入 `relax`（锁存失能），需重新解锁 |
+
+两种构建均由 fn2 控制发射状态。预热只转摩擦轮，拨轮每次释放沿请求一发；自动状态有新鲜视觉数据时要求
+`mode == 2` 才拨弹，没有视觉数据时按拨弹速度连续输出。左键和 CTRL 不产生手动开火请求。
 
 键鼠默认底盘模式为 Follow；Q 开启时 SHIFT 的释放不会退出小陀螺，Q 关闭后按 SHIFT 状态选模式。
 底盘采用 x 向前、y 向左、wz 逆时针的坐标定义，因此 A/左移为正 y；
@@ -153,7 +180,10 @@ Yaw 以 2π 量程读到的两组车头和车尾位置按 4π 量程换算，绕
 初调先将左拨杆置下位解耦。Yaw 位置环初值为零，速度环 Kp 为 0.5，力矩限幅 0.5 N·m。
 `DEBUG_TUNE=1` 时，Gimbal 线程每周期更新 `robot::debug` 下的只读观测量。
 曲线 4 显示 `yaw_pos_ref`、`yaw_pos_fdb`、`yaw_imu`（连续角，rad），
+以及 `yaw_vel_ref`、`yaw_vel_fdb`（rad/s）。
 曲线 3 显示 `yaw_vel_ref`、`yaw_vel_fdb`（rad/s）及遥控器指令。
+曲线 7 上图显示 `pitch_vel_ref`、`pitch_vel_fdb`（rad/s），
+下图显示 `pitch_pos_ref`、`pitch_pos_fdb`（rad），均读取 Pitch PID 内部信号。
 通过全局变量 `yaw_pos_tuning` 和 `yaw_spd_tuning` 分别调整位置环和速度环。
 两者均可修改 `kp`、`ki`、`kd` 和 `max_iout`。积分限幅默认为 0，启用积分时需设置正限幅。
 恢复位置环前先失能，以清除累积的角度目标。
@@ -176,7 +206,7 @@ TaskInput 独占换头状态，并向两个任务发布同一份命令；云台�
 之后不随底盘转动或电机反馈改变，也不对目标或到位误差取模。这样保留原来的观察偏角，
 例如从 20° 转到 200°，而不是对准 Rear 的 180° 标定位置；Front/Rear 零位仍用于底盘跟随。
 换头期间底盘强制 Decoupled、`vx/vy/wz=0`，屏蔽手动/自瞄 Yaw 和拨弹，保留 UP 时的手动 Pitch
-及摩擦轮转速；鼠标和单发累计量正常消费，结束后不补执行换头期间的操作。
+及摩擦轮转速；鼠标累计量正常消费，结束后不补执行换头期间的操作。
 
 连续世界角误差不超过 `cfg::chassis.turn_tolerance`（默认 0.03 rad），且世界 Yaw 角速度不超过
 `turn_rate_tolerance`（默认 0.2 rad/s）时提交新的 Head，随后按当前 SHIFT/Q 选择恢复模式：
@@ -185,10 +215,14 @@ Follow 会对齐剩余的车头偏角，不再追加云台掉头命令；恢复�
 R 会清除进入换头前的小陀螺状态；换头期间的新 R 不排队。失能取消未完成的换头；
 所需反馈暂时无效时停止输出，保持待完成目标，反馈恢复后继续。未额外增加换头超时状态机。
 
-自瞄开火必须同时满足视觉目标新鲜且可达、`vision.fire`、Yaw/Pitch 误差范围、摩擦轮到速和热量余量。
-手动单发也检查摩擦轮和热量；未满足条件的单发不排队等待。
-拨弹按连续输出轴角度判断完成，卡住超过配置时间停止；持续自瞄请求必须撤销后才能重新尝试。
-反转保留业务接口，但没有擅自绑定按键。退出自瞄会取消尚未完成的自动拨弹。
+自动状态启动一发必须同时满足视觉目标新鲜且可达、`mode == 2`（映射为 `vision.fire`）、
+Yaw/Pitch 误差均不超过 0.01 rad、摩擦轮到速和热量余量。摩擦轮目标为左 +600、右 -600 rad/s，
+拨弹目标为输出轴 -8 rad/s（当前机构的进弹方向）；参数集中在 `cfg::shooter`，瞄准误差范围由 `cfg::gimbal.aim_tolerance` 配置。
+
+一发开始时记录两轮实际速度的绝对值，随后分别维护峰值。任一轮相对本次峰值掉速达到
+`fric_drop`（当前 6 rad/s）即结束这一发，检测到掉速的本周期拨弹输出为零；下周期重新满足启动条件
+即可开始下一发。进行中的一发不因视觉 mode 或瞄准误差变化而取消；整体失能、遥控失联、电机异常、
+换头或热量失效等仍按原有逻辑中止拨弹。
 
 ### 线程、采样与同步约定
 
@@ -226,8 +260,8 @@ R 会清除进入换头前的小陀螺状态；换头期间的新 R 不排队。
   不新增应用关中断操作或溢出／断流保护。失联阈值使用 `remoter.offline_timeout_ms`。
   正常静默不重启 UART；启动/RX 错误按 `cfg::remote_retry_ms` 重试。原 `start()` 不清缓存，
   因此必须成功停止 RX 后，才在原地重建 receiver 并启动，不分配堆内存。
-- Input 中的遥控映射使用累计鼠标位移和单发计数，两条下游控制链频率不同时不会重复消费同一事件。
-  新解锁会话重新建立累计量基线；延迟期间多个单发只合并为一次，不恢复后补打一串。
+- Input 中的遥控映射使用累计鼠标位移，两条下游控制链频率不同时不会重复消费同一事件。
+  新解锁会话重新建立累计量基线；发射状态由 Input 持有并发布，控制任务不重复处理 fn2 边沿。
   R 按下事件保留至本周期映射完成，不因同批收到松开帧而丢失；原始遥控不再使用 latest-value topic。
 - IMU 使用 `imu::attitude::state`。姿态、陀螺仪和视觉角度必须先统一到相同坐标系；
   当前 Gimbal 按 ZYX 姿态把机体系角速度换成 Euler 角速度，不能把原始 gyro 分量直接当作轴角速度。
@@ -247,9 +281,9 @@ R 会清除进入换头前的小陀螺状态；换头期间的新 R 不排队。
 
 固定配置只在 `robot_config.hpp` 旁检查会导致除零、非法输出模式或关键范围矛盾的约束，
 控制器不重复校验配置值。运行时保留数据失联/过期、周期超限、非有限外部数据、
-机械目标/输出限幅，以及发射到速、热量和卡弹条件。保护处注明原因，
+机械目标/输出限幅，以及发射到速和热量条件。保护处注明原因，
 不检查本模块不使用的反馈字段，不在 Gimbal、Shooter 内重复检查控制周期。
-未解锁或数据失效返回 `relax`；视觉失效回到手动目标，不允许自动开火。
+未解锁或数据失效返回 `relax`；视觉失效回到手动目标，不允许启动新一发自动拨弹。
 
 `robot/configs/robot_config.hpp` 中未确认的增益、速度、几何限制保持未使能默认值，
 需要实测填写，不能直接上电试转。当前配置为 Shooter FDCAN1、Gimbal FDCAN2、Chassis FDCAN3；
@@ -267,19 +301,20 @@ MC02 板载灯按物理接口编号闪烁。1 次为 FDCAN1（发射），2 次�
 ### 裁判数据接入
 
 `TaskInput.cpp` 内部的 `update_referee()` 读取 `GameRobotStatus_t`、`PowerHeatData_t` 和
-`ShootData_t`，映射热量、热量上限、冷却速率，以及视觉需要的目标颜色、弹速和实发计数。
+`ShootData_t`，映射热量、热量上限、冷却速率，以及视觉需要的目标颜色和弹速。
 当前使用 17 mm 发射机构 1；底盘功率控制尚未实现，不添加未使用的裁判底盘字段。
 
 - 仅使用 `configs/user_config.json` 的 `referee.offline_timeout_ms`，当前为 1000 ms。
   模块计算 `referee::read().online`，应用不再为各类型数据设置超时。
-  首次未收到所需类型时不标记有效；链路在线时保留各类型的最新值，其他合法帧也可维持在线。
+  热量许可要求链路在线且已收到 `GameRobotStatus_t` 和 `PowerHeatData_t`；
+  链路在线时保留各类型的最新值，其他合法帧也可维持在线。
 - `heat_sequence` 直接使用 `PowerHeatData_t` 的更新序号。
-  `ShootData` 非周期发送，最后一次弹速不会因为停止射击而过期。
-  首次取得本发射机构的弹速前，不生成有效视觉遥测。
-- `app_start()` 注册 `referee_shoot_received()`，在 referee 接收线程中逐帧累计本发射机构
-  的实发次数，用无锁原子计数传给 Input；回调不阻塞、不保留传入引用、不禁用全局中断。
-  遥测计数取低 16 位，启动时清零，断线不重置；不使用剩余弹量或操作员请求数代替实发统计。
-- `robot_id` 为 1～9 时检测蓝方，为 101～109 时检测红方；未识别的 ID 不生成有效遥测。
+- `ShootData` 非周期发送，不因停止射击单独判定过期；裁判在线且缓存的最新 `ShootData` 属于
+  17 mm 发射机构 1（`shooter_id == 1 && bullet_type == 1`）时，Input 提供其弹速，否则提供不可用值。
+  遥测使用 `cfg::vision_default_bullet_speed`，默认 23.5 m/s；实测弹速为有限正数时优先使用实测值。
+  首帧遥测不等待裁判弹速、机器人 ID 或实发统计。44 字节协议保留 `bullet_count` 字段，当前固定为 0。
+- `robot_id` 为 1～9 时 `detect_color = true`，表示检测蓝方；其余 ID 为 false，表示检测红方。
+  未识别或尚未收到机器人 ID 不阻止遥测发送。
 - 串口由 referee 服务独占 RX。当前 H723 CubeMX 中 USART1 为 921600，现场接标准裁判链路前
   仍需把板级串口配置调整为对应波特率并重新生成；本次架构调整未修改硬件串口配置。
 
@@ -305,20 +340,22 @@ TaskInput → make_telemetry → vision::telemetry → Vision 线程 → USB TX
   旧控制器的 Pitch 位置取负、速度不取负和加速度前馈取负属于旧控制律约定，没有复制到新接口。
   Gimbal 仍负责目标超时、获取角度范围、机械限位和瞄准许可。
 - `make_telemetry(const gimbal_input&)` 是无共享状态的转换函数，由 TaskInput 每周期调用。
-  Input 填写 `vision_feedback.detect_color/bullet_speed/bullet_count`，确认裁判在线及所需数据已收到后
-  才置 `vision_feedback.valid = true`；弹速单位 m/s，弹数必须来自实发统计，不能使用遥控请求数。
+  Input 仅填写 `vision_feedback.detect_color/bullet_speed`；裁判实测弹速不可用、非有限或非正数时，
+  构造遥测使用默认 23.5 m/s，弹速单位为 m/s。线上 `bullet_count` 固定为 0，不参与发送许可。
   `detect_color` 是上位机要检测的颜色，采集适配层负责从己方颜色转换。
 - 构造遥测时检查 IMU 在线/阶段/时间和发送数值，不检查未使用的电机时间，使用当前姿态的 WXYZ 四元数，
   将连续 `total_yaw` 和物理 Pitch 对应的 `roll` 转为度，角速度使用机体系
   `gyro.z/gyro.x`（rad/s）。四元数仍为 IMU 原始姿态。遥测 `mode` 保持 1，`reset_tracker` 保持 false；
   时间戳与序号沿用源姿态，读取缓存不产生新的观测。
-- TaskInput 只发布有效遥测；所需裁判数据尚未取得时不会发送占位数据。
+- TaskInput 只发布有效遥测；IMU 在线、处于 running 阶段、数据新鲜且发送数值有限时即可产生首帧，
+  裁判离线、尚未取得实测弹速或 ID 未识别均不阻止发送。
   TX 首次取得有效快照后保留最后一份数据并重复发送，包括后续传感器间断和 USB 重连；
   这是参考协议的保留行为，44 字节线上报文没有陈旧标志。业务若需停止发送可发布 `valid = false`。
 - 发送线程先读取本地副本，再编码和 `write()`，不会在 USB 等待期间持有消息锁。
-  `vision_write_timeout_ms` 默认 20 ms，是每次 USB transfer 的超时。
+  `vision_write_timeout_ms` 为 `UINT32_MAX`，在本工程 1000 ticks/s 配置下映射为 `TX_WAIT_FOREVER`。
+  主机未取数据时可等待在 USB 发送线程内，不占用 Input 或控制线程。
   每次发送后休眠 `vision_thread.period_ticks`，实际间隔包括发送耗时，不承诺严格 500 Hz。
-  完整检查返回状态与发送长度，失败/部分发送计数保留供调试，下一周期重新发送完整帧。
+  完整检查返回状态与发送长度，失败/部分发送计数保留供调试，下轮重新读取并编码快照。
 - `msg::topic` 使用 mutex 和 `TX_NO_WAIT`，只保留最新值；读忙时使用本地旧快照，
   接收发布忙时计数并允许丢一帧，由消费者时间检查限制旧目标使用期限，不保证逐帧交付。
   ServiceVision 没有 PRIMASK 或 `__disable_irq()`；USB BSP 超时收尾及 ThreadX/USBX 内部
@@ -336,13 +373,17 @@ cmake --build --preset h723_mc02
 ```
 
 测试脚本需要已配置的固件编译数据库和本机 g++；可通过 `-Compiler`、`-CompileDatabase` 指定路径。
-覆盖遥控边沿、累计事件、串级 PID/前馈、Fold 与 Pitch 联动、Pitch 限位、视觉开火许可、热量/卡弹、
-两条控制链独立失效、遥测坐标/单位转换与毫秒计数回绕。控制超时测试使用独立的 50 ms 参数，
+覆盖遥控边沿、累计事件、串级 PID/前馈、Fold 与 Pitch 联动、Pitch 限位、视觉开火许可、热量/摩擦轮掉速、
+两条控制链独立失效、遥测坐标/单位转换、实测弹速优先与默认弹速回退、固定弹数字段与毫秒计数回绕。
+控制超时测试使用独立的 50 ms 参数，
 不改变机器人当前关闭电机快照超时的设置。
 脚本同时运行 `input_test.cpp`：使用真实 Input 循环和 msg 复制，验证源时间戳、遥控映射、
-裁判统一在线状态、启动缺包、批量发射事件和遥测生成；可用 `-Suite control/input` 单独运行。
-主机测试用最小 HAL 声明替代芯片寄存器头；Input 测试替代时钟、mutex 和 referee 数据源，
-不模拟调度、锁竞争或 UART 解析。其余运行时桩被调用即失败，不验证实际 USB 传输。
+裁判统一在线状态、无裁判或启动缺包时生成首帧，以及弹速缓存与离线回退；
+可用 `-Suite control/input` 单独运行。
+`input_test.cpp` 还运行实际 `vision_thread_entry()` 循环，以桩替代 USB 写入、连接状态和 sleep，
+验证 44 字节报文、`UINT32_MAX` 超时参数、无新快照时续发及断连重连后恢复发送。
+主机测试用最小 HAL 声明替代芯片寄存器头，并替代时钟、mutex 和 referee 数据源；
+不模拟真实调度、锁竞争或 UART 解析，也不验证实际 USB 传输。其余运行时桩被调用即失败。
 协议脚本仅依赖主机 g++，覆盖分片/粘包、CRC/非有限数拒收、重新同步、固定布局和 fast-math 编译。
 USB 枚举、收发、部分写、主机停读、拔插恢复及新旧坐标方向仍需上板验证。
 

@@ -24,6 +24,8 @@
       "options": [
         "h723_mc02",
         "h723_acquisition",
+        "h723_pitch_id",
+        "h723_yaw_id",
         "f407_cboard"
       ]
     },

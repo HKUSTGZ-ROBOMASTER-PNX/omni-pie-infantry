@@ -26,12 +26,11 @@ struct ff_params
 
 struct shooter_params
 {
-    // Zero fric_speed, trigger_speed and shot_angle together disable the shooter.
+    // Zero fric_speed disables the shooter; zero trigger_speed allows friction-only operation.
     float fric_speed = 0.0f; // rad/s, left positive and right negative
     float fric_ready_ratio = 0.95f;
-    float trigger_speed = 0.0f; // rad/s
-    float shot_angle = 0.0f;    // trigger output shaft radians per shot
-    float shot_timeout_s = 0.5f;
+    float trigger_speed = 0.0f; // Signed forward-feed speed, output-shaft rad/s
+    float fric_drop = 6.0f;     // rad/s below either wheel's peak during the current feed
     float heat_per_shot = 10.0f;
     float heat_margin = 0.0f;
 };
@@ -65,6 +64,7 @@ struct remote_params
     float deadband = 0.02f;
     float wheel_trigger = 0.5f;
     float wheel_release = 0.2f;
+    uint32_t fn2_hold_ms = 800;
 };
 
 struct mit_params

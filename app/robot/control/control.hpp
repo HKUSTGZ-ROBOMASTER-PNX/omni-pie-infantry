@@ -6,6 +6,14 @@
 #include "pid.hpp"
 #include "msg.hpp"
 #include "configs/config_types.hpp"
+#include "configs/build_config.hpp"
+
+#if DEBUG_ID_PITCH
+#include "../../../tools/identification/pitch.hpp"
+#endif
+#if DEBUG_YAW_ID
+#include "../../../tools/identification/yaw.hpp"
+#endif
 
 #include <cstdint>
 #include <limits>
@@ -41,10 +49,8 @@ namespace robot
         struct feedback
         {
             bool detect_color = false;
-            float bullet_speed = 0.0f; // m/s
-            uint16_t bullet_count = 0; // confirmed shots, not operator fire requests
-            // TaskInput checks referee online state and availability of color/bullet speed.
-            bool valid = false;
+            // m/s; unavailable or invalid measurements use the configured telemetry default.
+            float bullet_speed = 0.0f;
         };
 
         struct target
@@ -108,6 +114,7 @@ namespace robot
             bool aimed = false;//电控误差小
             // Accepted, fresh vision target permits firing; not the operator's fire request.
             bool fire_allowed = false;//视觉开火
+            bool vision_available = false; // A fresh target exists; fire_allowed still requires mode 2.
         };
 
         struct result
@@ -202,7 +209,18 @@ namespace robot
             float fold_ref_ = 0.0f;
             float pitch_hold_ref_ = 0.0f;
             axis_ref yaw_ref_{};
+#if DEBUG_YAW_ID
+            identification::yaw_experiment yaw_experiment_{};
+#endif
             axis_ref pitch_ref_{};
+#if DEBUG_ID_PITCH
+            identification::pitch_experiment pitch_experiment_{};
+            float pitch_id_center_ = 0.0f;
+#endif
+#if DEBUG_SINGLE_AXIS
+            float pitch_wave_phase_ = 0.0f;
+            float pitch_wave_center_ = 0.0f;
+#endif
             gimbal::mode mode_ = gimbal::mode::off;
         };
 
@@ -229,6 +247,10 @@ namespace robot
             void reset(const axis_feedback& feedback) override;
             void set_pid_params(
                 const cfg::pid_params& position, const cfg::pid_params& velocity) noexcept;
+            void set_gravity_gain(float gain) noexcept
+            {
+                config_.ff.gravity_gain = gain;
+            }
 
         private:
             cfg::axis_params config_;
@@ -286,9 +308,8 @@ namespace robot
             bool continuous_ = false;
             bool aim_required_ = false;
             bool active_ = false;
-            bool blocked_ = false;
-            float shot_start_ = 0.0f;
-            float shot_time_ = 0.0f;
+            float fric_left_peak_ = 0.0f;
+            float fric_right_peak_ = 0.0f;
             float heat_estimate_ = 0.0f;
             uint32_t heat_sequence_ = 0;
             bool heat_seen_ = false;
@@ -395,6 +416,13 @@ namespace robot
             void reset(const input& input);
 
         private:
+            enum class shoot_mode : uint8_t
+            {
+                off,
+                warm,
+                automatic,
+            };
+
             void clear_session();
 
             cfg::remote_params config_;
@@ -402,7 +430,9 @@ namespace robot
             uint32_t sequence_ = 0;
             bool online_ = false;
             bool armed_ = false;
-            bool fric_enabled_ = false;
+            shoot_mode shoot_mode_ = shoot_mode::off;
+            uint32_t fn2_pressed_ms_ = 0;
+            bool fn2_pending_ = false;
             bool autoaim_ = false;
             bool fold_requested_ = false;
             bool spin_enabled_ = false;
@@ -410,9 +440,9 @@ namespace robot
             bool aim_rune_ = false;
             bool high_frequency_ = true;
             bool wheel_ready_ = false;
+            uint32_t shots_ = 0;
             float mouse_yaw_ = 0.0f;
             float mouse_pitch_ = 0.0f;
-            uint32_t shots_ = 0;
             uint32_t session_ = 0;
             float keyboard_vx_ = 0.0f;
             float keyboard_vy_ = 0.0f;

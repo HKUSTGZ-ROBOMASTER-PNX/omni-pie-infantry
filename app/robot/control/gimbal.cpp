@@ -5,6 +5,25 @@
 #include <cmath>
 #include <limits>
 
+#if DEBUG_YAW_ID
+#include "configs/robot_config.hpp"
+volatile bool yaw_id_run = false;
+volatile float yaw_gyro = 0.0f;
+#endif
+
+#if DEBUG_ID_PITCH
+// DAP writes the request. The Gimbal thread owns experiment state and samples.
+volatile bool pitch_id_run = false;
+volatile float pitch_gyro = 0.0f;
+#endif
+
+#if DEBUG_SINGLE_AXIS
+#include "../../../tools/wave/sine.hpp"
+
+volatile float pitch_sine_frequency = 1.0f; // Hz
+volatile float pitch_sine_amp = 0.07f;      // rad
+#endif
+
 namespace robot
 {
 namespace gimbal
@@ -15,6 +34,12 @@ constexpr float min_pitch_cos = 0.01f; // Numerical guard for Euler-rate divisio
 
 bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state& pitch)
 {
+#if DEBUG_YAW_ID
+    yaw_gyro = std::numeric_limits<float>::quiet_NaN();
+#endif
+#if DEBUG_ID_PITCH
+    pitch_gyro = std::numeric_limits<float>::quiet_NaN();
+#endif
     // HINT: IMU 非有限值会进入角度积分和 PID 历史。
     if (!std::isfinite(attitude.total_yaw) || !std::isfinite(attitude.pitch) ||
         !std::isfinite(attitude.roll) || !std::isfinite(attitude.gyro.x) ||
@@ -36,8 +61,14 @@ bool read_axes(const imu::attitude::state& attitude, axis_state& yaw, axis_state
     // The caller supplies attitude and gyro in the same body-to-world convention.
     yaw = {attitude.total_yaw,
         (sin_roll * attitude.gyro.y + cos_roll * attitude.gyro.z) / cos_pitch};
+#if DEBUG_YAW_ID
+    yaw_gyro = yaw.vel;
+#endif
     // The physical Pitch joint rotates about IMU X. For ZYX, roll_dot = wx + sin(pitch)*yaw_dot.
     pitch = {attitude.roll, attitude.gyro.x + std::sin(attitude.pitch) * yaw.vel};
+#if DEBUG_ID_PITCH
+    pitch_gyro = pitch.vel;
+#endif
     return std::isfinite(yaw.vel) && std::isfinite(pitch.vel);
 }
 
@@ -248,6 +279,31 @@ result controller::update(const command& command, const imu::attitude::state& at
         yaw_ref_.acc = 0.0f;
     }
 
+#if DEBUG_YAW_ID
+    // HINT: The head-relative experiment requires a valid encoder position and speed.
+    if (!std::isfinite(feedback.yaw.fdb.position) || !std::isfinite(feedback.yaw.fdb.velocity))
+    {
+        reset(attitude, feedback);
+        return {};
+    }
+    const auto yaw_experiment = yaw_experiment_.update(yaw_id_run, feedback.yaw.fdb.position,
+        feedback.yaw.fdb.velocity, cfg::chassis.yaw_front, dt_s);
+    if (yaw_experiment.state != identification::yaw_experiment::phase::idle)
+    {
+        const auto& reference = yaw_experiment.reference;
+        // Lift the encoder target to the nearest continuous IMU yaw branch.
+        yaw_ref_ = {yaw.pos + cfg::chassis.yaw_direction *
+                                  std::remainder(reference.position - feedback.yaw.fdb.position,
+                                      math::two_pi),
+            cfg::chassis.yaw_direction * reference.velocity,
+            cfg::chassis.yaw_direction * reference.acceleration};
+    }
+    if (yaw_experiment.reset_pid)
+    {
+        // HINT: Discard PID history when changing reference ownership.
+        yaw_.reset(axis_sample(yaw, feedback.yaw));
+    }
+#endif
     result output{};
     output.command.yaw = yaw_.update(yaw_ref_, axis_sample(yaw, feedback.yaw), dt_s);
     if (!valid(output.command.yaw))
@@ -260,6 +316,9 @@ result controller::update(const command& command, const imu::attitude::state& at
     // HINT: 编码器无效时不能判断机械限位或初始化 MIT 目标，Yaw 独立运行。
     if (!std::isfinite(motor_pos) || !std::isfinite(feedback.pitch.fdb.velocity))
     {
+#if DEBUG_ID_PITCH
+        pitch_experiment_.cancel();
+#endif
         phase_ = fold_phase::idle;
         return output;
     }
@@ -280,6 +339,10 @@ result controller::update(const command& command, const imu::attitude::state& at
         {
             pitch_ref_ = {pitch.pos};
             pitch_.reset(sample);
+#if DEBUG_SINGLE_AXIS
+            pitch_wave_phase_ = 0.0f;
+            pitch_wave_center_ = pitch.pos;
+#endif
         }
         if (tracking)
         {
@@ -292,6 +355,37 @@ result controller::update(const command& command, const imu::attitude::state& at
                 std::clamp(command.pitch_rate, -config_.pitch_rate_limit, config_.pitch_rate_limit);
             pitch_ref_ = {pitch_ref_.pos + rate * dt_s + command.pitch_delta};
         }
+#if DEBUG_SINGLE_AXIS
+        const float frequency = pitch_sine_frequency;
+        const auto sine = wave::sine(pitch_wave_phase_, frequency, pitch_sine_amp);
+        pitch_ref_ = {pitch_wave_center_ + sine.position, sine.velocity, sine.acceleration};
+        pitch_wave_phase_ =
+            std::remainder(pitch_wave_phase_ + math::two_pi * frequency * dt_s, math::two_pi);
+#endif
+#if DEBUG_ID_PITCH
+        const auto experiment = pitch_experiment_.update(pitch_id_run, motor_pos, sample.motor.vel,
+            config_.pitch_motor_min, config_.pitch_motor_max, dt_s);
+        if (experiment.state != identification::pitch_experiment::phase::idle)
+        {
+            // Preserve the normal IMU coordinate system while holding an encoder position.
+            pitch_ref_ =
+                {pitch.pos + config_.pitch_direction * (experiment.hold_position - motor_pos)};
+        }
+        if (experiment.state == identification::pitch_experiment::phase::exciting)
+        {
+            if (experiment.reset_pid)
+            {
+                pitch_id_center_ = pitch_ref_.pos;
+            }
+            pitch_ref_ = {pitch_id_center_ + experiment.reference.position,
+                experiment.reference.velocity, experiment.reference.acceleration};
+        }
+        if (experiment.reset_pid)
+        {
+            // HINT: Discard integral history when entering or leaving the experiment reference.
+            pitch_.reset(sample);
+        }
+#endif
         reachable = limit_pitch(pitch_ref_, sample, config_);
         output.command.pitch = pitch_.update(pitch_ref_, sample, dt_s);
 
@@ -310,6 +404,9 @@ result controller::update(const command& command, const imu::attitude::state& at
     }
     else
     {
+#if DEBUG_ID_PITCH
+        pitch_experiment_.cancel();
+#endif
         const auto& fold = config_.fold;
         if (previous_phase != phase_)
         {
@@ -333,6 +430,7 @@ result controller::update(const command& command, const imu::attitude::state& at
     }
 
     output.state.ready = true;
+    output.state.vision_available = target_valid;
     output.state.aimed = tracking && reachable && std::abs(yaw_error) <= config_.aim_tolerance &&
                          std::abs(vision.pitch - pitch.pos) <= config_.aim_tolerance;
     output.state.fire_allowed = tracking && reachable && vision.fire;
@@ -341,6 +439,12 @@ result controller::update(const command& command, const imu::attitude::state& at
 
 void controller::reset(const imu::attitude::state& attitude, const feedback& motors)
 {
+#if DEBUG_YAW_ID
+    yaw_experiment_.cancel();
+#endif
+#if DEBUG_ID_PITCH
+    pitch_experiment_.cancel();
+#endif
     axis_state yaw{};
     axis_state pitch{};
     // Fault recovery must seed finite history even when the IMU caused the fault.

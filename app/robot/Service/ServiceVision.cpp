@@ -64,8 +64,8 @@ telemetry_sample make_telemetry(const gimbal_input& input)
 {
     telemetry_sample sample;
     const auto& attitude = input.attitude;
-    const auto& feedback = input.vision_feedback;//referee_fdb更好
-    if (!feedback.valid || !attitude.online || attitude.stage != imu::attitude::phase::running ||
+    const auto& feedback = input.vision_feedback;
+    if (!attitude.online || attitude.stage != imu::attitude::phase::running ||
         uint32_t(input.now_ms - attitude.received_ms) > cfg::gimbal.attitude_timeout_ms)
     {
         return sample;
@@ -82,8 +82,9 @@ telemetry_sample make_telemetry(const gimbal_input& input)
     value.pitch = math::radians_to_degrees(attitude.roll);
     value.gyro_yaw = attitude.gyro.z;
     value.gyro_pitch = attitude.gyro.x;
-    value.bullet_speed = feedback.bullet_speed;
-    value.bullet_count = feedback.bullet_count;
+    value.bullet_speed = std::isfinite(feedback.bullet_speed) && feedback.bullet_speed > 0.0f
+                             ? feedback.bullet_speed
+                             : cfg::vision_default_bullet_speed;
     for (const float component : value.q)
     {
         if (!std::isfinite(component))
@@ -92,8 +93,7 @@ telemetry_sample make_telemetry(const gimbal_input& input)
         }
     }
     if (!std::isfinite(value.yaw) || !std::isfinite(value.pitch) ||
-        !std::isfinite(value.gyro_yaw) || !std::isfinite(value.gyro_pitch) ||
-        !std::isfinite(value.bullet_speed) || value.bullet_speed < 0.0f)
+        !std::isfinite(value.gyro_yaw) || !std::isfinite(value.gyro_pitch))
     {
         return sample;
     }

@@ -96,10 +96,24 @@
     "plot-yaw-4": {
       "title": "曲线 4",
       "linked": true,
-      "focused": "pyaw4",
+      "focused": "pmy5xo1yo0",
       "layout": {
-        "type": "leaf",
-        "pane": "pyaw4"
+        "type": "split",
+        "dir": "column",
+        "sizes": [
+          0.5,
+          0.5
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "pane": "pyaw4"
+          },
+          {
+            "type": "leaf",
+            "pane": "pmy5xo1yo0"
+          }
+        ]
       },
       "panes": {
         "pyaw4": {
@@ -123,6 +137,30 @@
               "label": "IMU total_yaw (rad)",
               "color": "var(--plot-3)",
               "hidden": true
+            },
+            {
+              "key": "robot::debug::yaw_vel_ref",
+              "label": "Yaw rate ref (rad/s)",
+              "color": "var(--plot-4)",
+              "hidden": true
+            }
+          ]
+        },
+        "pmy5xo1yo0": {
+          "windowSec": 17.279999999999998,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::debug::yaw_vel_ref",
+              "label": "robot::debug::yaw_vel_ref",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::yaw_vel_fdb",
+              "label": "robot::debug::yaw_vel_fdb",
+              "color": "var(--plot-2)",
+              "hidden": false
             }
           ]
         }
@@ -150,6 +188,90 @@
             {
               "key": "robot::gimbal_feedback.data_.fric_right.fdb.velocity",
               "label": "robot::gimbal_feedback.data_.fric_right.fdb.velocity",
+              "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        }
+      }
+    },
+    "plot-my5bs071-6": {
+      "title": "曲线 6",
+      "linked": true,
+      "focused": "pmy5bs0721",
+      "layout": {
+        "type": "leaf",
+        "pane": "pmy5bs0721"
+      },
+      "panes": {
+        "pmy5bs0721": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::cfg::control.shooter.trigger_speed",
+              "label": "robot::cfg::control.shooter.trigger_speed",
+              "color": "var(--plot-1)",
+              "hidden": false
+            }
+          ]
+        }
+      }
+    },
+    "plot-my5wivbl-7": {
+      "title": "曲线 7",
+      "linked": true,
+      "focused": "pmy5wiyva1",
+      "layout": {
+        "type": "split",
+        "dir": "column",
+        "sizes": [
+          0.5,
+          0.5
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "pane": "pmy5wivbl0"
+          },
+          {
+            "type": "leaf",
+            "pane": "pmy5wiyva1"
+          }
+        ]
+      },
+      "panes": {
+        "pmy5wivbl0": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::debug::pitch_vel_ref",
+              "label": "Pitch rate ref (rad/s)",
+              "color": "var(--plot-2)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::pitch_vel_fdb",
+              "label": "Pitch rate fdb (rad/s)",
+              "color": "var(--plot-3)",
+              "hidden": false
+            }
+          ]
+        },
+        "pmy5wiyva1": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::debug::pitch_pos_ref",
+              "label": "Pitch pos ref (rad)",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::debug::pitch_pos_fdb",
+              "label": "Pitch pos fdb (rad)",
               "color": "var(--plot-2)",
               "hidden": false
             }
@@ -227,9 +349,77 @@
             "enabled": true
           }
         ]
+      },
+      {
+        "id": "gmy5kkykt1",
+        "name": "分组 3",
+        "enabled": true,
+        "collapsed": false,
+        "items": [
+          {
+            "key": "pitch_gravity_gain",
+            "enabled": true
+          },
+          {
+            "key": "pitch_pos_tuning.kp",
+            "enabled": true
+          },
+          {
+            "key": "pitch_pos_tuning.ki",
+            "enabled": true
+          },
+          {
+            "key": "pitch_pos_tuning.kd",
+            "enabled": true
+          },
+          {
+            "key": "pitch_pos_tuning.max_iout",
+            "enabled": true
+          },
+          {
+            "key": "pitch_spd_tuning.kp",
+            "enabled": true
+          },
+          {
+            "key": "pitch_spd_tuning.ki",
+            "enabled": true
+          },
+          {
+            "key": "pitch_spd_tuning.kd",
+            "enabled": true
+          },
+          {
+            "key": "pitch_spd_tuning.max_iout",
+            "enabled": true
+          },
+          {
+            "key": "pitch_id_run",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "gmy5xe4701",
+        "name": "分组 4",
+        "enabled": true,
+        "collapsed": false,
+        "items": [
+          {
+            "key": "robot::gimbal_inputs.data_.remote.armed",
+            "enabled": true
+          },
+          {
+            "key": "robot::gimbal_outputs.data_.gimbal.yaw.mode",
+            "enabled": true
+          },
+          {
+            "key": "imu::attitude::output.data_.online",
+            "enabled": true
+          }
+        ]
       }
     ],
-    "active": "gmy59ftqs1"
+    "active": "gmy5xe4701"
   },
-  "activePlot": "plot-my5awifg-5"
+  "activePlot": "plot-my5bs071-6"
 }

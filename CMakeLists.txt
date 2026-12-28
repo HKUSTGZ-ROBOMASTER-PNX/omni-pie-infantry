@@ -17,6 +17,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(ENABLE_ACQUISITION "Enable PNX high-speed acquisition" OFF)
+option(DEBUG_ID_PITCH "Enable Pitch position identification experiments" OFF)
+option(DEBUG_YAW_ID "Enable Yaw position identification experiments" OFF)
 set(ACQUISITION_CHANNEL_COUNT 2 CACHE STRING "PNX acquisition float channel count")
 
 if(ENABLE_ACQUISITION AND NOT BOARD STREQUAL "h723_mc02")
@@ -29,6 +31,8 @@ endif()
 add_executable(${PROJECT_NAME})
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     ENABLE_ACQUISITION=$<BOOL:${ENABLE_ACQUISITION}>
+    DEBUG_ID_PITCH=$<BOOL:${DEBUG_ID_PITCH}>
+    DEBUG_YAW_ID=$<BOOL:${DEBUG_YAW_ID}>
     ACQUISITION_CHANNEL_COUNT=${ACQUISITION_CHANNEL_COUNT}
 )
 add_subdirectory(boards)

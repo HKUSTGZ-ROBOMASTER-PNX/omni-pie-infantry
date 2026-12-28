@@ -31,7 +31,6 @@ extern void vision_thread_entry(ULONG initial_input);
 extern void debug_thread_entry(ULONG initial_input);
 extern bool gimbal_motors_register() noexcept;
 extern bool chassis_motors_register() noexcept;
-extern void referee_shoot_received(const referee::sample<ShootData_t>& sample);
 
 extern "C" void app_start()
 {
@@ -95,10 +94,7 @@ extern "C" void app_start()
 
     if (user_config::referee.uart.instance != bsp::usart::handle::none)
     {
-        referee::callbacks handlers{};
-        handlers.shoot_data =
-            referee::receive_callback<ShootData_t>::bind<referee_shoot_received>();
-        if (referee::init(user_config::referee, handlers) != pnxtypes::status::ok)
+        if (referee::init(user_config::referee) != pnxtypes::status::ok)
         {
             Error_Handler();
             return;
