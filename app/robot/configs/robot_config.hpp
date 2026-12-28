@@ -154,6 +154,7 @@ inline constexpr uint32_t debug_imu_timeout_ms = 100;
 inline constexpr uint32_t vt03_baud_rate = 921600;
 inline constexpr uint32_t remote_retry_ms = 100; // UART startup/RX error retry, as in big_head.
 inline constexpr thread_params vision_thread{2048, 11, 2};
-// Per USB transfer, in milliseconds. Bound host stalls independently of the control tasks.
-inline constexpr uint32_t vision_write_timeout_ms = 20;
+inline constexpr float vision_default_bullet_speed = 23.5f; // m/s, used without a referee measurement.
+// Match the legacy stream: UINT32_MAX maps to TX_WAIT_FOREVER at the board's 1000 ticks/s.
+inline constexpr uint32_t vision_write_timeout_ms = UINT32_MAX;
 } // namespace robot::cfg

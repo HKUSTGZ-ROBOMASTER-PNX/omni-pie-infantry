@@ -49,10 +49,8 @@ namespace robot
         struct feedback
         {
             bool detect_color = false;
-            float bullet_speed = 0.0f; // m/s
-            uint16_t bullet_count = 0; // confirmed shots, not operator fire requests
-            // TaskInput checks referee online state and availability of color/bullet speed.
-            bool valid = false;
+            // m/s; unavailable or invalid measurements use the configured telemetry default.
+            float bullet_speed = 0.0f;
         };
 
         struct target

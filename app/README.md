@@ -301,19 +301,20 @@ MC02 板载灯按物理接口编号闪烁。1 次为 FDCAN1（发射），2 次�
 ### 裁判数据接入
 
 `TaskInput.cpp` 内部的 `update_referee()` 读取 `GameRobotStatus_t`、`PowerHeatData_t` 和
-`ShootData_t`，映射热量、热量上限、冷却速率，以及视觉需要的目标颜色、弹速和实发计数。
+`ShootData_t`，映射热量、热量上限、冷却速率，以及视觉需要的目标颜色和弹速。
 当前使用 17 mm 发射机构 1；底盘功率控制尚未实现，不添加未使用的裁判底盘字段。
 
 - 仅使用 `configs/user_config.json` 的 `referee.offline_timeout_ms`，当前为 1000 ms。
   模块计算 `referee::read().online`，应用不再为各类型数据设置超时。
-  首次未收到所需类型时不标记有效；链路在线时保留各类型的最新值，其他合法帧也可维持在线。
+  热量许可要求链路在线且已收到 `GameRobotStatus_t` 和 `PowerHeatData_t`；
+  链路在线时保留各类型的最新值，其他合法帧也可维持在线。
 - `heat_sequence` 直接使用 `PowerHeatData_t` 的更新序号。
-  `ShootData` 非周期发送，最后一次弹速不会因为停止射击而过期。
-  首次取得本发射机构的弹速前，不生成有效视觉遥测。
-- `app_start()` 注册 `referee_shoot_received()`，在 referee 接收线程中逐帧累计本发射机构
-  的实发次数，用无锁原子计数传给 Input；回调不阻塞、不保留传入引用、不禁用全局中断。
-  遥测计数取低 16 位，启动时清零，断线不重置；不使用剩余弹量或操作员请求数代替实发统计。
-- `robot_id` 为 1～9 时检测蓝方，为 101～109 时检测红方；未识别的 ID 不生成有效遥测。
+- `ShootData` 非周期发送，不因停止射击单独判定过期；裁判在线且缓存的最新 `ShootData` 属于
+  17 mm 发射机构 1（`shooter_id == 1 && bullet_type == 1`）时，Input 提供其弹速，否则提供不可用值。
+  遥测使用 `cfg::vision_default_bullet_speed`，默认 23.5 m/s；实测弹速为有限正数时优先使用实测值。
+  首帧遥测不等待裁判弹速、机器人 ID 或实发统计。44 字节协议保留 `bullet_count` 字段，当前固定为 0。
+- `robot_id` 为 1～9 时 `detect_color = true`，表示检测蓝方；其余 ID 为 false，表示检测红方。
+  未识别或尚未收到机器人 ID 不阻止遥测发送。
 - 串口由 referee 服务独占 RX。当前 H723 CubeMX 中 USART1 为 921600，现场接标准裁判链路前
   仍需把板级串口配置调整为对应波特率并重新生成；本次架构调整未修改硬件串口配置。
 
@@ -339,20 +340,22 @@ TaskInput → make_telemetry → vision::telemetry → Vision 线程 → USB TX
   旧控制器的 Pitch 位置取负、速度不取负和加速度前馈取负属于旧控制律约定，没有复制到新接口。
   Gimbal 仍负责目标超时、获取角度范围、机械限位和瞄准许可。
 - `make_telemetry(const gimbal_input&)` 是无共享状态的转换函数，由 TaskInput 每周期调用。
-  Input 填写 `vision_feedback.detect_color/bullet_speed/bullet_count`，确认裁判在线及所需数据已收到后
-  才置 `vision_feedback.valid = true`；弹速单位 m/s，弹数必须来自实发统计，不能使用遥控请求数。
+  Input 仅填写 `vision_feedback.detect_color/bullet_speed`；裁判实测弹速不可用、非有限或非正数时，
+  构造遥测使用默认 23.5 m/s，弹速单位为 m/s。线上 `bullet_count` 固定为 0，不参与发送许可。
   `detect_color` 是上位机要检测的颜色，采集适配层负责从己方颜色转换。
 - 构造遥测时检查 IMU 在线/阶段/时间和发送数值，不检查未使用的电机时间，使用当前姿态的 WXYZ 四元数，
   将连续 `total_yaw` 和物理 Pitch 对应的 `roll` 转为度，角速度使用机体系
   `gyro.z/gyro.x`（rad/s）。四元数仍为 IMU 原始姿态。遥测 `mode` 保持 1，`reset_tracker` 保持 false；
   时间戳与序号沿用源姿态，读取缓存不产生新的观测。
-- TaskInput 只发布有效遥测；所需裁判数据尚未取得时不会发送占位数据。
+- TaskInput 只发布有效遥测；IMU 在线、处于 running 阶段、数据新鲜且发送数值有限时即可产生首帧，
+  裁判离线、尚未取得实测弹速或 ID 未识别均不阻止发送。
   TX 首次取得有效快照后保留最后一份数据并重复发送，包括后续传感器间断和 USB 重连；
   这是参考协议的保留行为，44 字节线上报文没有陈旧标志。业务若需停止发送可发布 `valid = false`。
 - 发送线程先读取本地副本，再编码和 `write()`，不会在 USB 等待期间持有消息锁。
-  `vision_write_timeout_ms` 默认 20 ms，是每次 USB transfer 的超时。
+  `vision_write_timeout_ms` 为 `UINT32_MAX`，在本工程 1000 ticks/s 配置下映射为 `TX_WAIT_FOREVER`。
+  主机未取数据时可等待在 USB 发送线程内，不占用 Input 或控制线程。
   每次发送后休眠 `vision_thread.period_ticks`，实际间隔包括发送耗时，不承诺严格 500 Hz。
-  完整检查返回状态与发送长度，失败/部分发送计数保留供调试，下一周期重新发送完整帧。
+  完整检查返回状态与发送长度，失败/部分发送计数保留供调试，下轮重新读取并编码快照。
 - `msg::topic` 使用 mutex 和 `TX_NO_WAIT`，只保留最新值；读忙时使用本地旧快照，
   接收发布忙时计数并允许丢一帧，由消费者时间检查限制旧目标使用期限，不保证逐帧交付。
   ServiceVision 没有 PRIMASK 或 `__disable_irq()`；USB BSP 超时收尾及 ThreadX/USBX 内部
@@ -371,12 +374,16 @@ cmake --build --preset h723_mc02
 
 测试脚本需要已配置的固件编译数据库和本机 g++；可通过 `-Compiler`、`-CompileDatabase` 指定路径。
 覆盖遥控边沿、累计事件、串级 PID/前馈、Fold 与 Pitch 联动、Pitch 限位、视觉开火许可、热量/摩擦轮掉速、
-两条控制链独立失效、遥测坐标/单位转换与毫秒计数回绕。控制超时测试使用独立的 50 ms 参数，
+两条控制链独立失效、遥测坐标/单位转换、实测弹速优先与默认弹速回退、固定弹数字段与毫秒计数回绕。
+控制超时测试使用独立的 50 ms 参数，
 不改变机器人当前关闭电机快照超时的设置。
 脚本同时运行 `input_test.cpp`：使用真实 Input 循环和 msg 复制，验证源时间戳、遥控映射、
-裁判统一在线状态、启动缺包、批量发射事件和遥测生成；可用 `-Suite control/input` 单独运行。
-主机测试用最小 HAL 声明替代芯片寄存器头；Input 测试替代时钟、mutex 和 referee 数据源，
-不模拟调度、锁竞争或 UART 解析。其余运行时桩被调用即失败，不验证实际 USB 传输。
+裁判统一在线状态、无裁判或启动缺包时生成首帧，以及弹速缓存与离线回退；
+可用 `-Suite control/input` 单独运行。
+`input_test.cpp` 还运行实际 `vision_thread_entry()` 循环，以桩替代 USB 写入、连接状态和 sleep，
+验证 44 字节报文、`UINT32_MAX` 超时参数、无新快照时续发及断连重连后恢复发送。
+主机测试用最小 HAL 声明替代芯片寄存器头，并替代时钟、mutex 和 referee 数据源；
+不模拟真实调度、锁竞争或 UART 解析，也不验证实际 USB 传输。其余运行时桩被调用即失败。
 协议脚本仅依赖主机 g++，覆盖分片/粘包、CRC/非有限数拒收、重新同步、固定布局和 fast-math 编译。
 USB 枚举、收发、部分写、主机停读、拔插恢复及新旧坐标方向仍需上板验证。
 
