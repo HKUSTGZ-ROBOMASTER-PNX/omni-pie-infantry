@@ -63,9 +63,10 @@ inline constexpr motor_test_target motor_test = motor_test_target::none;
 inline constexpr float motor_test_velocity = 0.0f; // output-shaft rad/s for DJI motors
 inline constexpr float motor_test_torque = 0.0f;   // Nm for DM4310
 
-inline constexpr pid_params yaw_pos_pid{20.0f, 0.0f, 1.0f, 0.0f}; // Tune the rate loop first.
+inline constexpr pid_params yaw_pos_pid{30.0f, 0.0f, 1.0f, 0.0f}; // Tune the rate loop first.
 inline constexpr pid_params yaw_spd_pid{1.2f, 0.0f, 0.007f, 0.0f};
-inline constexpr ff_params yaw_ff{0.03f, 0.240f, 1.113f, 0, 0.0001f};
+inline constexpr ff_params yaw_ff{0.03f, 0.01f, 0.8f, 0, 1.0f};
+// inline constexpr ff_params yaw_ff{0.03f, 0.0f, 1.0f, 0, 1.0f};
 inline constexpr float yaw_cmd_limit = 10.0f; // Nm
 
 inline constexpr chassis_params chassis{
