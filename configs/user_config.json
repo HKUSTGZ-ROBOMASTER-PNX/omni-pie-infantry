@@ -82,7 +82,7 @@
         "max_dt": 0.02,
         "retry_period_ms": 1000,
         "warmup_timeout_ms": 60000,
-        "calibrate_on_start": false,
+        "calibrate_on_start": true,
         "dmimu_wait_ticks": 1,
         "dmimu_request_period_ms": 10,
         "dmimu_queue_frames": 32,
