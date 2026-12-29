@@ -185,7 +185,7 @@ R 换头完成后保持新的 Head，失能不清除已经完成的 Head。
 Yaw 以 2π 量程读到的两组车头和车尾位置按 4π 量程换算，绕回同一圈后分别取均值。
 `cfg::chassis` 中 `yaw_front` 为 -2.2999033 rad，`yaw_rear` 为 0.8516122 rad。
 云台左转时编码器减小、IMU 连续角增大，`yaw_direction` 为 -1。
-跟随增益为 4 (rad/s)/rad，角速度限幅为 1 rad/s，平移各轴限速 0.5 m/s。
+跟随增益为 6 (rad/s)/rad，速度前馈系数为 0.9，角速度限幅为 3 rad/s，平移各轴限速 1.5 m/s。
 
 初调先将左拨杆置下位解耦。Yaw 位置环初值为零，速度环 Kp 为 0.5，力矩限幅 0.5 N·m。
 `DEBUG_TUNE=1` 时，Gimbal 线程每周期更新 `robot::debug` 下的只读观测量。
@@ -201,8 +201,9 @@ Yaw 以 2π 量程读到的两组车头和车尾位置按 4π 量程换算，绕
 
 平移使用 `theta = wrap(yaw_direction * (yaw_position - yaw_front))` 转到底盘系，
 因此 Front、Rear 和小陀螺下 W 都沿云台视线方向。Follow 的角速度为
-`clamp(follow_kp * wrap(yaw_direction * (yaw_position - selected_zero)), ±follow_max_wz)`；
-Decoupled 直接使用请求的 `wz`，不叠加跟随输出。当前仅用 P，没有积分或切模式历史。
+`clamp(follow_velocity_gain * yaw_velocity + follow_kp * wrap(yaw_direction * (yaw_position - selected_zero)), ±follow_max_wz)`；
+`yaw_velocity` 使用云台 IMU 的世界 Yaw 欧拉角速度，IMU 未就绪、过期或无效时退回 P 跟随。
+Decoupled 直接使用请求的 `wz`，不叠加跟随输出。Follow 使用速度前馈加 P，没有积分或切模式历史。
 
 云台 Yaw 仍由现有 IMU 世界角位置/速度闭环保持目标：无手动输入时底盘带动云台转动会产生
 反向修正输出，切换底盘模式不重置云台目标。这里要求 IMU 表示云台姿态、坐标方向正确；

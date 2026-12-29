@@ -115,9 +115,23 @@ chassis::output chassis_control::update(const chassis_input& input)
         const float zero = request.head == chassis::head::front ? config.yaw_front : config.yaw_rear;
         const float error = std::remainder(
             config.yaw_direction * (input.yaw.fdb.position - zero), math::two_pi);
-        // Positive error means the gimbal is left of the selected head: turn the chassis left.
-        command.wz =
-            std::clamp(config.follow_kp * error, -config.follow_max_wz, config.follow_max_wz);
+        // The IMU world-yaw rate lets the chassis follow before a position error develops.
+        const auto& attitude = input.attitude;
+        float velocity = 0.0f;
+        const float cos_pitch = std::cos(attitude.pitch);
+        if (attitude.online && attitude.stage == imu::attitude::phase::running &&
+            input.now_ms - attitude.received_ms <= config_.gimbal.attitude_timeout_ms &&
+            std::abs(attitude.pitch) < math::pi / 2.0f && cos_pitch >= 0.01f)
+        {
+            const float measured = (std::sin(attitude.roll) * attitude.gyro.y +
+                                       std::cos(attitude.roll) * attitude.gyro.z) / cos_pitch;
+            if (std::isfinite(measured))
+            {
+                velocity = measured;
+            }
+        }
+        command.wz = std::clamp(config.follow_velocity_gain * velocity + config.follow_kp * error,
+            -config.follow_max_wz, config.follow_max_wz);
     }
     return chassis_.update(command, input.chassis);
 }

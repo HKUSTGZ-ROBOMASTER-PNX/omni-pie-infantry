@@ -501,6 +501,10 @@
           {
             "key": "yaw_spd_tuning.kd",
             "enabled": true
+          },
+          {
+            "key": "yaw_id_run",
+            "enabled": true
           }
         ]
       },
@@ -581,15 +585,11 @@
           {
             "key": "robot::vision::telemetry.data_.valid",
             "enabled": true
-          },
-          {
-            "key": "yaw_id_run",
-            "enabled": true
           }
         ]
       }
     ],
-    "active": "gmy72yxh91"
+    "active": "gmy59ftqs1"
   },
-  "activePlot": "plot-my770ifj-9"
+  "activePlot": "plot-my5wivbl-7"
 }

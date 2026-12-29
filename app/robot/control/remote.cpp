@@ -144,7 +144,7 @@ void controller::on_frame(const input& input)
 
 command controller::update(const input& input, float dt_s)
 {
-    if (!std::isfinite(dt_s) || dt_s <= 0.0f)
+    if (!std::isfinite(dt_s) || dt_s < 0.0f)//TODO：dt_s == 0 is valid
     {
         reset(input);
         online_ = false;

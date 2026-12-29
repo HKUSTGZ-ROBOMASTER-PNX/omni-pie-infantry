@@ -246,9 +246,9 @@ void gimbal_thread_entry(ULONG)
         {
             last_gyro_sequence = input.attitude.sequence;
             const auto& gyro_raw = input.attitude.gyro_raw;
-            // acquisition::record({input.attitude.accel_raw.x, input.attitude.accel_raw.y,
-            //     input.attitude.accel_raw.z});
-            acquisition::record({gyro_raw.x, gyro_raw.y, gyro_raw.z});
+            acquisition::record({input.attitude.accel_raw.x, input.attitude.accel_raw.y,
+                input.attitude.accel_raw.z});
+            // acquisition::record({gyro_raw.x, gyro_raw.y, gyro_raw.z});
         }
 #endif
         input.now_ms = HAL_GetTick();
