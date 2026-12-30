@@ -17,11 +17,18 @@ volatile bool pitch_id_run = false;
 volatile float pitch_gyro = 0.0f;
 #endif
 
-#if DEBUG_SINGLE_AXIS
+#if DEBUG_SINGLE_PITCH_AXIS || DEBUG_SINGLE_YAW_AXIS
 #include "../../../tools/wave/sine.hpp"
+#endif
 
+#if DEBUG_SINGLE_PITCH_AXIS
 volatile float pitch_sine_frequency = 1.0f; // Hz
 volatile float pitch_sine_amp = 0.07f;      // rad
+#endif
+
+#if DEBUG_SINGLE_YAW_AXIS
+volatile float yaw_sine_frequency = 2.0f; // Hz
+volatile float yaw_sine_amp = 0.11f;      // rad
 #endif
 
 namespace robot
@@ -252,6 +259,13 @@ result controller::update(const command& command, const imu::attitude::state& at
         target_valid && std::isfinite(yaw_error) && std::abs(yaw_error) <= config_.acquire_angle;
     const auto next_mode = tracking ? mode::autoaim : mode::manual;
     const bool mode_changed = next_mode != mode_;
+#if DEBUG_SINGLE_YAW_AXIS
+    if (mode_ == mode::off)
+    {
+        yaw_wave_phase_ = 0.0f;
+        yaw_wave_center_ = yaw.pos;
+    }
+#endif
     if (mode_changed)
     {
         // Acquiring or losing vision must not restart the mechanical interlock.
@@ -278,6 +292,14 @@ result controller::update(const command& command, const imu::attitude::state& at
         yaw_ref_.pos += yaw_ref_.vel * dt_s + command.yaw_delta;
         yaw_ref_.acc = 0.0f;
     }
+
+#if DEBUG_SINGLE_YAW_AXIS
+    const float yaw_frequency = yaw_sine_frequency;
+    const auto yaw_sine = wave::sine(yaw_wave_phase_, yaw_frequency, yaw_sine_amp);
+    yaw_ref_ = {yaw_wave_center_ + yaw_sine.position, yaw_sine.velocity, yaw_sine.acceleration};
+    yaw_wave_phase_ =
+        std::remainder(yaw_wave_phase_ + math::two_pi * yaw_frequency * dt_s, math::two_pi);
+#endif
 
 #if DEBUG_YAW_ID
     // HINT: The head-relative experiment requires a valid encoder position and speed.
@@ -339,7 +361,7 @@ result controller::update(const command& command, const imu::attitude::state& at
         {
             pitch_ref_ = {pitch.pos};
             pitch_.reset(sample);
-#if DEBUG_SINGLE_AXIS
+#if DEBUG_SINGLE_PITCH_AXIS
             pitch_wave_phase_ = 0.0f;
             pitch_wave_center_ = pitch.pos;
 #endif
@@ -355,7 +377,10 @@ result controller::update(const command& command, const imu::attitude::state& at
                 std::clamp(command.pitch_rate, -config_.pitch_rate_limit, config_.pitch_rate_limit);
             pitch_ref_ = {pitch_ref_.pos + rate * dt_s + command.pitch_delta};
         }
-#if DEBUG_SINGLE_AXIS
+#if DEBUG_SINGLE_YAW_AXIS
+        pitch_ref_ = {0.0f};
+#endif
+#if DEBUG_SINGLE_PITCH_AXIS
         const float frequency = pitch_sine_frequency;
         const auto sine = wave::sine(pitch_wave_phase_, frequency, pitch_sine_amp);
         pitch_ref_ = {pitch_wave_center_ + sine.position, sine.velocity, sine.acceleration};

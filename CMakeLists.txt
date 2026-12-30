@@ -17,6 +17,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(ENABLE_ACQUISITION "Enable PNX high-speed acquisition" OFF)
+option(DEBUG_SINGLE_PITCH_AXIS "Enable Pitch sine reference" OFF)
+option(DEBUG_SINGLE_YAW_AXIS "Enable Yaw sine reference with Pitch held at zero" OFF)
 option(DEBUG_ID_PITCH "Enable Pitch position identification experiments" OFF)
 option(DEBUG_YAW_ID "Enable Yaw position identification experiments" OFF)
 set(ACQUISITION_CHANNEL_COUNT 2 CACHE STRING "PNX acquisition float channel count")
@@ -35,6 +37,12 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
     DEBUG_YAW_ID=$<BOOL:${DEBUG_YAW_ID}>
     ACQUISITION_CHANNEL_COUNT=${ACQUISITION_CHANNEL_COUNT}
 )
+if(DEBUG_SINGLE_PITCH_AXIS)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE DEBUG_SINGLE_PITCH_AXIS=1)
+endif()
+if(DEBUG_SINGLE_YAW_AXIS)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE DEBUG_SINGLE_YAW_AXIS=1)
+endif()
 add_subdirectory(boards)
 add_subdirectory(libs)
 add_subdirectory(bsp)

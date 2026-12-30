@@ -63,9 +63,9 @@ inline constexpr motor_test_target motor_test = motor_test_target::none;
 inline constexpr float motor_test_velocity = 0.0f; // output-shaft rad/s for DJI motors
 inline constexpr float motor_test_torque = 0.0f;   // Nm for DM4310
 
-inline constexpr pid_params yaw_pos_pid{30.0f, 0.0f, 1.0f, 0.0f}; // Tune the rate loop first.
+inline constexpr pid_params yaw_pos_pid{22.0f, 0.0f, 1.0f, 0.0f}; // Tune the rate loop first.
 inline constexpr pid_params yaw_spd_pid{1.2f, 0.0f, 0.007f, 0.0f};
-inline constexpr ff_params yaw_ff{0.03f, 0.240f, 1.113f, 0, 1.0f};
+inline constexpr ff_params yaw_ff{0.007f, 0.18f, 0.10f, 0, 0.8f, 0.30f, 0.15f};
 inline constexpr float yaw_cmd_limit = 10.0f; // Nm
 
 inline constexpr chassis_params chassis{
@@ -130,7 +130,7 @@ static_assert(gimbal.pitch_motor_min < gimbal.pitch_motor_max);
 inline constexpr shooter_params shooter = []
 {
     shooter_params value{};
-    value.fric_speed = 600.0f; // rad/s, left positive and right negative
+    value.fric_speed = 700.0f; // rad/s, left positive and right negative，700
     value.trigger_speed = -8.0f; // M2006 output-shaft rad/s; negative feeds on this mechanism
     return value;
 }();
@@ -139,9 +139,9 @@ inline constexpr axis_params yaw_axis{yaw_pos_pid, yaw_spd_pid, yaw_ff, motor::m
     yaw_cmd_limit, -1.0f};
 // dev/infantry UP cascade. pid_axis scales Ki and Kd with the actual sample period.
 inline constexpr axis_params pitch_axis{
-    {20.0f, 0.0f, 0.6f, 0.0f}, {1.3f, 1.0f, 0.0f, 2.0f},
-    {0.0f, 0.0f, 0.0f, 0.5f, 1.0f}, motor::mode::torque,
-    gimbal.pitch_rate_limit, 3.0f, gimbal.pitch_direction};
+    {43.0f, 0.0f, 0.5f, 0.0f}, {2.0f, 0.0f, 0.0f, 2.0f},
+    {0.0f, 0.0f, 0.0f, 2.0f, 1.0f, 0.0f, 0.15f}, motor::mode::torque,
+    gimbal.pitch_rate_limit, 9.0f, gimbal.pitch_direction};
 
 inline constexpr control_params control{remote, gimbal, shooter, chassis, 0.02f};
 inline constexpr thread_params gimbal_thread{4096, 4, 1};

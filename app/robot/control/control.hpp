@@ -209,6 +209,10 @@ namespace robot
             float fold_ref_ = 0.0f;
             float pitch_hold_ref_ = 0.0f;
             axis_ref yaw_ref_{};
+#if DEBUG_SINGLE_YAW_AXIS
+            float yaw_wave_phase_ = 0.0f;
+            float yaw_wave_center_ = 0.0f;
+#endif
 #if DEBUG_YAW_ID
             identification::yaw_experiment yaw_experiment_{};
 #endif
@@ -217,7 +221,7 @@ namespace robot
             identification::pitch_experiment pitch_experiment_{};
             float pitch_id_center_ = 0.0f;
 #endif
-#if DEBUG_SINGLE_AXIS
+#if DEBUG_SINGLE_PITCH_AXIS
             float pitch_wave_phase_ = 0.0f;
             float pitch_wave_center_ = 0.0f;
 #endif

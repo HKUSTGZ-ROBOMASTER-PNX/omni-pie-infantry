@@ -6,8 +6,13 @@
 #endif
 
 // Replace the UP Pitch reference with a sine wave for identification.
-#ifndef DEBUG_SINGLE_AXIS
-#define DEBUG_SINGLE_AXIS 0
+#ifndef DEBUG_SINGLE_PITCH_AXIS
+#define DEBUG_SINGLE_PITCH_AXIS 0
+#endif
+
+// Replace the Yaw reference with a sine wave and hold Pitch at zero when Fold is UP.
+#ifndef DEBUG_SINGLE_YAW_AXIS
+#define DEBUG_SINGLE_YAW_AXIS 1
 #endif
 
 #ifndef DEBUG_ID_PITCH
@@ -23,9 +28,19 @@
 #error "Select either Pitch or Yaw identification"
 #endif
 
-#if DEBUG_ID_PITCH && DEBUG_SINGLE_AXIS
+#if DEBUG_SINGLE_PITCH_AXIS && DEBUG_SINGLE_YAW_AXIS
+// HINT: The two sine modes prescribe different Pitch references.
+#error "Select either Pitch or Yaw sine reference"
+#endif
+
+#if DEBUG_ID_PITCH && (DEBUG_SINGLE_PITCH_AXIS || DEBUG_SINGLE_YAW_AXIS)
 // HINT: Fixed-frequency sine and identification excitation cannot own Pitch together.
-#error "Pitch sine reference and identification must be enabled separately"
+#error "Pitch identification and sine reference must be enabled separately"
+#endif
+
+#if DEBUG_YAW_ID && DEBUG_SINGLE_YAW_AXIS
+// HINT: Fixed-frequency sine and identification excitation cannot own Yaw together.
+#error "Yaw sine reference and identification must be enabled separately"
 #endif
 
 #define ROBOT_ENABLE_UI 0
