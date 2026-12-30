@@ -63,9 +63,9 @@ inline constexpr motor_test_target motor_test = motor_test_target::none;
 inline constexpr float motor_test_velocity = 0.0f; // output-shaft rad/s for DJI motors
 inline constexpr float motor_test_torque = 0.0f;   // Nm for DM4310
 
-inline constexpr pid_params yaw_pos_pid{22.0f, 0.0f, 1.0f, 0.0f}; // Tune the rate loop first.
-inline constexpr pid_params yaw_spd_pid{1.2f, 0.0f, 0.007f, 0.0f};
-inline constexpr ff_params yaw_ff{0.007f, 0.18f, 0.10f, 0, 0.8f, 0.30f, 0.15f};
+inline constexpr pid_params yaw_pos_pid{48.0f, 0.0f, 1.0f, 0.0f}; // Tune the rate loop first.
+inline constexpr pid_params yaw_spd_pid{1.3f, 0.0f, 0.007f, 0.0f};
+inline constexpr ff_params yaw_ff{0.01f, 0.18f, 0.10f, 0.0f, 0.8f, 0.30f, 0.15f};
 inline constexpr float yaw_cmd_limit = 10.0f; // Nm
 
 inline constexpr chassis_params chassis{
@@ -121,6 +121,8 @@ inline constexpr gimbal_params gimbal = []
     value.pitch_motor_max = 0.4428477f - margin;
     value.pitch_direction = -1.0f; // Increasing encoder angle decreases IMU roll.
     value.aim_tolerance = 0.01f; // Match big_head's automatic-fire angle window, rad.
+    value.yaw_vision_ff_velocity_weight = 0.8f;
+    value.yaw_vision_ff_acceleration_weight = 0.6f;
     return value;
 }();
 // HINT: 相同的 Fold 端点无法区分 UP 和 DOWN。

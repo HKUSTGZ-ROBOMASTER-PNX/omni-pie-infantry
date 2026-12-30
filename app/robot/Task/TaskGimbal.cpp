@@ -97,7 +97,8 @@ void apply_tuning(robot::gimbal::pid_axis& yaw, robot::gimbal::pid_axis& pitch,
     using namespace robot::debug;
     apply_axis_tuning(yaw, yaw_pos_tuning, yaw_spd_tuning);
     yaw.set_ff_params({yaw_ff_tuning.lead_time_s, yaw_ff_tuning.inertia, yaw_ff_tuning.damping,
-        yaw_ff_tuning.gravity_gain, yaw_ff_tuning.cmd_per_torque});
+        yaw_ff_tuning.gravity_gain, yaw_ff_tuning.cmd_per_torque,
+        yaw_ff_tuning.coulomb_friction, yaw_ff_tuning.friction_smoothing_speed});
     apply_axis_tuning(pitch, pitch_pos_tuning, pitch_spd_tuning);
     pitch.set_gravity_gain(pitch_gravity_gain);
     gimbal.set_fold_tuning({{debug_fold.mit.kp, debug_fold.mit.kd},
@@ -313,7 +314,7 @@ void gimbal_thread_entry(ULONG)
 #if DEBUG_TUNE
         const auto sample = yaw.read_signals();
         debug::yaw_pos_ref = sample.pos_ref;
-        debug::yaw_pos_fdb = -sample.pos_fdb; // Display sign only; control feedback stays unchanged.
+        debug::yaw_pos_fdb = sample.pos_fdb;
         debug::yaw_vel_ref = sample.vel_ref;
         debug::yaw_vel_fdb = sample.vel_fdb;
         debug::yaw_imu = input.attitude.total_yaw;

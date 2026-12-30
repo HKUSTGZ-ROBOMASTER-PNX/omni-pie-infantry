@@ -12,7 +12,7 @@
 
 // Replace the Yaw reference with a sine wave and hold Pitch at zero when Fold is UP.
 #ifndef DEBUG_SINGLE_YAW_AXIS
-#define DEBUG_SINGLE_YAW_AXIS 1
+#define DEBUG_SINGLE_YAW_AXIS 0
 #endif
 
 #ifndef DEBUG_ID_PITCH

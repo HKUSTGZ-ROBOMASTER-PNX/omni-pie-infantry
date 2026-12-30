@@ -28,7 +28,7 @@ volatile float pitch_sine_amp = 0.07f;      // rad
 
 #if DEBUG_SINGLE_YAW_AXIS
 volatile float yaw_sine_frequency = 2.0f; // Hz
-volatile float yaw_sine_amp = 0.11f;      // rad
+volatile float yaw_sine_amp = 0.09f;      // rad
 #endif
 
 namespace robot
@@ -278,6 +278,8 @@ result controller::update(const command& command, const imu::attitude::state& at
     {
         // Lift wrapped vision yaw onto the continuous IMU yaw branch.
         yaw_ref_ = {yaw.pos + yaw_error, vision.yaw_vel, vision.yaw_acc};
+        yaw_ref_.ff_velocity_weight = config_.yaw_vision_ff_velocity_weight;
+        yaw_ref_.ff_acceleration_weight = config_.yaw_vision_ff_acceleration_weight;
     }
     else if (command.mode == mode::turn)
     {

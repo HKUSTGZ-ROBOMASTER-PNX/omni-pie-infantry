@@ -22,6 +22,8 @@ struct ff_params
     float damping;
     float gravity_gain;
     float cmd_per_torque;
+    float coulomb_friction = 0.0f;          // N m, before cmd_per_torque scaling
+    float friction_smoothing_speed = 0.15f; // rad/s; positive when friction is enabled
 };
 
 struct shooter_params
@@ -116,6 +118,8 @@ struct gimbal_params
     float pitch_direction = 1.0f; // motor displacement per radian of increasing IMU roll
     float acquire_angle = 1.5707963f; // rad, wrapped yaw acquisition window
     float aim_tolerance = 0.02f;      // rad
+    float yaw_vision_ff_velocity_weight = 1.0f;
+    float yaw_vision_ff_acceleration_weight = 1.0f;
 };
 
 struct axis_params

@@ -85,11 +85,12 @@ Fold 和 Pitch 的 MIT 位置使用编码器坐标，位置单位为 rad，速�
    满杆及速度环给定上限均为 4 rad/s，输出力矩上限为 3 N·m。上板先观察 UP 接管瞬间，
    再用小幅摇杆输入检查跟踪和回稳。将 Pitch 位置环全部置零后，手动摇杆无法驱动速度环。
    调试值重启后丢失，将确认的参数写回 `cfg::pitch_axis` 和 `cfg::fold.tuning`。
-4. `DEBUG_TUNE=1` 时，全局 `yaw_ff_tuning` 提供 Yaw 前馈的五个字段，已加入现有第二组监视。
+4. `DEBUG_TUNE=1` 时，全局 `yaw_ff_tuning` 提供 Yaw 前馈的七个字段，已加入现有第二组监视。
    `lead_time_s` 为预测时间（s）；`inertia` 为惯量系数（N·m/(rad/s²)），
    `damping` 为阻尼系数（N·m/(rad/s)），`gravity_gain` 为重力补偿幅值（N·m），
-   `cmd_per_torque` 将前馈力矩换算为输出命令，单位为命令单位/(N·m)，当前力矩模式下为无量纲比例。
-   Gimbal 线程在周期末读取五个字段并调用 `set_ff_params()`，下一周期生效；
+   `coulomb_friction` 为库仑摩擦力矩（N·m），`friction_smoothing_speed` 为过零线性段的速度阈值
+   （rad/s）；`cmd_per_torque` 将所有前馈力矩换算为输出命令，当前力矩模式下为无量纲比例。
+   Gimbal 线程在周期末读取七个字段并调用 `set_ff_params()`，下一周期生效；
    在线修改只保存在 RAM 中，重启后恢复 `cfg::yaw_axis.ff` 的配置值。
 
 ### Pitch 位置激励
@@ -353,6 +354,10 @@ TaskInput → make_telemetry → vision::telemetry → Vision 线程 → USB TX
   `mode == 2` 转为 `target.fire`；其余模式不授予开火权限，沿用参考工程的判断。
 - 接收的六个运动字段保留 rad、rad/s、rad/s² 原值。视觉端必须与当前 Gimbal 使用同一坐标系；
   旧控制器的 Pitch 位置取负、速度不取负和加速度前馈取负属于旧控制律约定，没有复制到新接口。
+  视觉角度、速度和加速度原值进入跟踪参考。视觉 Yaw 前馈通过
+  `cfg::gimbal.yaw_vision_ff_velocity_weight` 和 `yaw_vision_ff_acceleration_weight` 分别加权，
+  默认 1.0 和 0.8，与 big_head_lqr 的 Yaw 前馈接入系数一致；不改变速度反馈目标、
+  Pitch 前馈或手动控制。
   Gimbal 仍负责目标超时、获取角度范围、机械限位和瞄准许可。
 - `make_telemetry(const gimbal_input&)` 是无共享状态的转换函数，由 TaskInput 每周期调用。
   Input 仅填写 `vision_feedback.detect_color/bullet_speed`；裁判实测弹速不可用、非有限或非正数时，

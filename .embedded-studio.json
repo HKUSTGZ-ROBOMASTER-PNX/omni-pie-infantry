@@ -1,15 +1,12 @@
 {
   "connection": {
-    "mode": "attach",
-    "mock": false,
     "chip": "STM32H723VG",
     "elf": "build/h723_mc02/embedded_framework.elf",
-    "probe": "auto",
+    "mode": "attach",
+    "flash": false,
     "speedKHz": 1000,
     "protocol": "swd",
-    "connectUnderReset": false,
-    "flash": false,
-    "adapter": "builtin"
+    "probe": "auto"
   },
   "plots": {
     "plot-my5884ua": {
@@ -167,12 +164,24 @@
       }
     },
     "plot-my5awifg-5": {
-      "title": "曲线 5",
       "linked": true,
-      "focused": "pmy5awifg0",
       "layout": {
-        "type": "leaf",
-        "pane": "pmy5awifg0"
+        "type": "split",
+        "dir": "column",
+        "sizes": [
+          0.5,
+          0.5
+        ],
+        "children": [
+          {
+            "type": "leaf",
+            "pane": "pmy5awifg0"
+          },
+          {
+            "type": "leaf",
+            "pane": "pmy9m8jm80"
+          }
+        ]
       },
       "panes": {
         "pmy5awifg0": {
@@ -189,6 +198,36 @@
               "key": "robot::gimbal_feedback.data_.fric_right.fdb.velocity",
               "label": "robot::gimbal_feedback.data_.fric_right.fdb.velocity",
               "color": "var(--plot-2)",
+              "hidden": false
+            }
+          ]
+        },
+        "pmy9m8jm80": {
+          "windowSec": 10,
+          "rate": 1000,
+          "traces": [
+            {
+              "key": "robot::gimbal_feedback.data_.fric_left.fdb.torque",
+              "label": "robot::gimbal_feedback.data_.fric_left.fdb.torque",
+              "color": "var(--plot-1)",
+              "hidden": false
+            },
+            {
+              "key": "robot::gimbal_feedback.data_.fric_left.fdb.torque_current_raw",
+              "label": "robot::gimbal_feedback.data_.fric_left.fdb.torque_current_raw",
+              "color": "var(--plot-2)",
+              "hidden": false
+            },
+            {
+              "key": "robot::gimbal_feedback.data_.fric_right.fdb.torque",
+              "label": "robot::gimbal_feedback.data_.fric_right.fdb.torque",
+              "color": "var(--plot-3)",
+              "hidden": false
+            },
+            {
+              "key": "robot::gimbal_feedback.data_.fric_right.fdb.torque_current_raw",
+              "label": "robot::gimbal_feedback.data_.fric_right.fdb.torque_current_raw",
+              "color": "var(--plot-4)",
               "hidden": false
             }
           ]
@@ -219,9 +258,7 @@
       }
     },
     "plot-my5wivbl-7": {
-      "title": "曲线 7",
       "linked": true,
-      "focused": "pmy5wiyva1",
       "layout": {
         "type": "split",
         "dir": "column",
@@ -474,7 +511,7 @@
       },
       {
         "id": "gmy59ftqs1",
-        "name": "分组 2",
+        "name": "yaw",
         "enabled": true,
         "collapsed": false,
         "items": [
@@ -503,14 +540,54 @@
             "enabled": true
           },
           {
+            "key": "yaw_ff_tuning.lead_time_s",
+            "enabled": true
+          },
+          {
+            "key": "yaw_ff_tuning.inertia",
+            "enabled": true
+          },
+          {
+            "key": "yaw_ff_tuning.damping",
+            "enabled": true
+          },
+          {
+            "key": "yaw_ff_tuning.gravity_gain",
+            "enabled": true
+          },
+          {
+            "key": "yaw_ff_tuning.cmd_per_torque",
+            "enabled": true
+          },
+          {
+            "key": "yaw_ff_tuning.coulomb_friction",
+            "enabled": true
+          },
+          {
+            "key": "yaw_ff_tuning.friction_smoothing_speed",
+            "enabled": true
+          },
+          {
+            "key": "yaw_sine_frequency",
+            "enabled": true
+          },
+          {
+            "key": "yaw_sine_amp",
+            "enabled": true
+          },
+          {
             "key": "yaw_id_run",
+            "enabled": true
+          },
+          {
+            "key": "robot::chassis_inputs.data_.yaw.fdb.torque",
             "enabled": true
           }
         ]
       },
       {
         "id": "gmy5kkykt1",
-        "name": "分组 3",
+        "name": "pitch",
         "enabled": true,
         "collapsed": false,
         "items": [
@@ -587,9 +664,16 @@
             "enabled": true
           }
         ]
+      },
+      {
+        "id": "gmy9mgw1w1",
+        "name": "fric",
+        "enabled": true,
+        "collapsed": false,
+        "items": []
       }
     ],
     "active": "gmy59ftqs1"
   },
-  "activePlot": "plot-my5wivbl-7"
+  "activePlot": "plot-yaw-4"
 }

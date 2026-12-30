@@ -49,7 +49,10 @@ motor_command pid_axis::update(const axis_ref& ref, const axis_feedback& feedbac
     // This replaceable adapter may be used on its own; protect PID history and dt division.
     if (config_.mode == motor::mode::relax || !std::isfinite(dt_s) || dt_s <= 0.0f ||
         !std::isfinite(ref.pos) || !std::isfinite(ref.vel) || !std::isfinite(ref.acc) ||
-        !std::isfinite(state.pos) || !std::isfinite(state.vel) || !(ref.min_pos <= ref.max_pos))
+        !std::isfinite(state.pos) || !std::isfinite(state.vel) || !(ref.min_pos <= ref.max_pos) ||
+        !std::isfinite(ref.ff_velocity_weight) || !std::isfinite(ref.ff_acceleration_weight) ||
+        ref.ff_velocity_weight < 0.0f || ref.ff_velocity_weight > 1.0f ||
+        ref.ff_acceleration_weight < 0.0f || ref.ff_acceleration_weight > 1.0f)
     {
         reset(feedback);
         return {};
@@ -91,7 +94,20 @@ motor_command pid_axis::update(const axis_ref& ref, const axis_feedback& feedbac
     vel_.fdb = state.vel;
     vel_.update();
 
-    const float feedforward = (config_.ff.inertia * acceleration + config_.ff.damping * velocity +
+    float friction = 0.0f;
+    if (config_.ff.coulomb_friction != 0.0f)
+    {
+        const float threshold = config_.ff.friction_smoothing_speed;
+        if (!(threshold > 0.0f) || !std::isfinite(threshold))
+        {
+            reset(feedback);
+            return {};
+        }
+        friction = config_.ff.coulomb_friction * ref.ff_velocity_weight *
+                   std::clamp(velocity / threshold, -1.0f, 1.0f);
+    }
+    const float feedforward = (config_.ff.inertia * acceleration * ref.ff_acceleration_weight +
+                                  config_.ff.damping * velocity * ref.ff_velocity_weight + friction +
                                   config_.ff.gravity_gain * std::cos(state.pos)) *
                               config_.ff.cmd_per_torque;
     const float effort = (vel_.result + feedforward) * config_.direction;

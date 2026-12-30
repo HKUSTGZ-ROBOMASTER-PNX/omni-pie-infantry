@@ -132,6 +132,8 @@ namespace robot
             float min_pos = -std::numeric_limits<float>::infinity();
             float max_pos = std::numeric_limits<float>::infinity();
             float torque_ff = 0.0f; // MIT feedforward, N m
+            float ff_velocity_weight = 1.0f;
+            float ff_acceleration_weight = 1.0f;
         };
 
         struct axis_state
